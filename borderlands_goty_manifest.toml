@@ -3022,6 +3022,137 @@ name = "sub_82C05C68"
 [entrypoint.functions.0x823AC800]
 name = "sub_823AC800"
 
+# 2026-12-15 borderlands_214 crash MISSING_FUNC closure (call-site-bounded vtable tables 0x821EC058..0x821EC584 15 slots, 0x8223A758..0x8223ACA4 9 slots, 0x822414A0..0x822416D8 4 slots, 0x822836A8..0x82283D7C 14 slots; 0x82D7A560 seed-only across wide 249-653-slot runs; 0 tail targets)
+[entrypoint.functions.0x82A6FBF0]
+name = "sub_82A6FBF0"
+
+[entrypoint.functions.0x82A70140]
+name = "sub_82A70140"
+
+[entrypoint.functions.0x82A701E8]
+name = "sub_82A701E8"
+
+[entrypoint.functions.0x82A70280]
+name = "sub_82A70280"
+
+[entrypoint.functions.0x82A702F0]
+name = "sub_82A702F0"
+
+[entrypoint.functions.0x82A70318]
+name = "sub_82A70318"
+
+[entrypoint.functions.0x82A703C0]
+name = "sub_82A703C0"
+
+[entrypoint.functions.0x82A70A60]
+name = "sub_82A70A60"
+
+[entrypoint.functions.0x82A711E8]
+name = "sub_82A711E8"
+
+[entrypoint.functions.0x82A71370]
+name = "sub_82A71370"
+
+[entrypoint.functions.0x82A713D8]
+name = "sub_82A713D8"
+
+[entrypoint.functions.0x82A782E8]
+name = "sub_82A782E8"
+
+[entrypoint.functions.0x82A78338]
+name = "sub_82A78338"
+
+[entrypoint.functions.0x82A78380]
+name = "sub_82A78380"
+
+[entrypoint.functions.0x82A78430]
+name = "sub_82A78430"
+
+[entrypoint.functions.0x82C19748]
+name = "sub_82C19748"
+
+[entrypoint.functions.0x82C19BD0]
+name = "sub_82C19BD0"
+
+[entrypoint.functions.0x82C19C28]
+name = "sub_82C19C28"
+
+[entrypoint.functions.0x82C34110]
+name = "sub_82C34110"
+
+[entrypoint.functions.0x82C34118]
+name = "sub_82C34118"
+
+[entrypoint.functions.0x82C34340]
+name = "sub_82C34340"
+
+[entrypoint.functions.0x82C34348]
+name = "sub_82C34348"
+
+[entrypoint.functions.0x82C34350]
+name = "sub_82C34350"
+
+[entrypoint.functions.0x82C34358]
+name = "sub_82C34358"
+
+[entrypoint.functions.0x82C34360]
+name = "sub_82C34360"
+
+[entrypoint.functions.0x82C34368]
+name = "sub_82C34368"
+
+[entrypoint.functions.0x82C34370]
+name = "sub_82C34370"
+
+[entrypoint.functions.0x82C34378]
+name = "sub_82C34378"
+
+[entrypoint.functions.0x82CDA970]
+name = "sub_82CDA970"
+
+[entrypoint.functions.0x82D4B4D8]
+name = "sub_82D4B4D8"
+
+[entrypoint.functions.0x82D50030]
+name = "sub_82D50030"
+
+[entrypoint.functions.0x82D50038]
+name = "sub_82D50038"
+
+[entrypoint.functions.0x82D50068]
+name = "sub_82D50068"
+
+[entrypoint.functions.0x82D501E0]
+name = "sub_82D501E0"
+
+[entrypoint.functions.0x82D501F0]
+name = "sub_82D501F0"
+
+[entrypoint.functions.0x82D50380]
+name = "sub_82D50380"
+
+[entrypoint.functions.0x82D5A9F0]
+name = "sub_82D5A9F0"
+
+[entrypoint.functions.0x82D79190]
+name = "sub_82D79190"
+
+[entrypoint.functions.0x82D79198]
+name = "sub_82D79198"
+
+[entrypoint.functions.0x82D791A0]
+name = "sub_82D791A0"
+
+[entrypoint.functions.0x82D791A8]
+name = "sub_82D791A8"
+
+[entrypoint.functions.0x82D791B0]
+name = "sub_82D791B0"
+
+[entrypoint.functions.0x82D7A560]
+name = "sub_82D7A560"
+
+
 # 2026-12-09 story-action MISSING_FUNC closure (Best Minion Ever hoist PULL: live X presses logged 0x82D6F5D8 x3 per press lr=0x82AB5CE0, prompt visible but action never fired; bounded 117-slot vtable 0x82286490, sole unregistered slot 116; tail targets already registered)
 [entrypoint.functions.0x82D6F5D8]
 name = "sub_82D6F5D8"
