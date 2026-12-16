@@ -897,6 +897,50 @@ APK `55e72f49…`); medians over each capture's timed window:
   garbage bands) rejects immediately regardless of timing gains.
 - Render-scale: Performance=75% is manual-test passed; Balanced stays 100 until the gameplay-HUD gate.
 
+### 9.6–9.7 Android present upscaling and UE3 per-effect controls (2026-12-15)
+
+- [x] Expose the pinned Android SDK's spatial present effects (`present_effect`:
+  bilinear/CAS/FSR 1 EASU+RCAS, `present_fsr_sharpness_reduction`,
+  `present_dither`) in `ConfigStore`/`ConfigOverlayDialog`, restart-to-apply;
+  temporal `fsr2`/`fsr3` stay unexposed. Verified `REX_HAS_FIDELITYFX_SDK=1`
+  and vendored `guest_output_ffx_*` shaders in the ignored SDK; no new SDK
+  patch required.
+- [x] Screen bilinear/CAS/FSR/FSR+dither and FSR at render scales 100/75/50 on
+  `30c1f958` with Turnip `v27.0.0-R4`: all reached MAIN MENU clean with
+  correct 16:9 letterboxing/colors and zero fatal/missing-function/device-lost
+  markers. Short 5 s `[perf-baseline]` menu medians were ~21–22 ms p50 for
+  bilinear/CAS and ~26–30 ms for FSR/dither (100% FSR highest, 50% FSR
+  lowest); noisy screening, not ABBA. **Decision:** Balanced uses the
+  neutral-cost CAS sharpen by default, Performance/Compatibility stay
+  bilinear, and FSR/dither remain opt-in via the overlay.
+- [x] Split the legacy UE3 post-processing aggregate fallback into seven
+  per-effect CVARs and add 14 verified booleans plus 9 verified stops
+  (`bl_ue3_*`), bounded 40-write ascending-address plan, reset-to-defaults,
+  and ConfigStore/ConfigOverlayDialog controls. Offline tests cover every
+  field (7,327 C++ assertions and all Java suites). See the
+  2026-12-15 entry in [VALIDATION.md](VALIDATION.md) for the verified guest
+  offsets and device evidence.
+- [x] Device gate on `30c1f958`: sentinel boot clean with no override writes;
+  all 35 exposed overrides booted to MAIN MENU with `writes=35/35` and no
+  crash; FSR+dither plus UE3 overrides passed the `gameplay-hud` harness with
+  the real HUD visible (`hud_ready hp=10.0`, health/shield `+10`, `LV 01`,
+  minimap initializing). `DirectionalLightmaps` was removed after its
+  verified-0x30 field produced a missing-shader crash when Off.
+- [x] Wire all new preferences into grouped presets and retest on
+  `30c1f958` (2026-12-15, final APK `dde66d0d…`): every preset explicitly
+  assigns all new present/UE3 fields. Balanced = CAS + explicit stock
+  post/bool values + mid-tier stops with no-TOML defaults matching;
+  Performance = bilinear + all 7 post effects and 14 verified bools Off +
+  lowest stops (draw 50/scale 75); Compatibility = bilinear + explicit stock
+  post/bool values + higher stock stops while pre-existing UE3 fields stay
+  sentinels (legacy aggregate clear fixed and tested). Device menu boots were
+  clean (`writes=34/34`, `35/35`, and `30/30` respectively); Balanced and
+  Performance both passed the gameplay-HUD harness on the final APK with
+  visible HUD and zero bad markers. Details in [VALIDATION.md](VALIDATION.md)
+  (2026-12-15 grouped preset section).
+- [ ] Confirm on Odin3/Adreno 830 and run a full ABBA/thermal screen before
+  promoting any stronger performance claim beyond these preset profiles.
+
 ## 13. Already implemented: do not duplicate
 
 | Item | Local evidence |
@@ -1021,6 +1065,8 @@ Use `tools/ab_test.py` for one-CVAR experiments. Screen with `--pairs 2` (`C,T,T
 - [ ] All results and rollback notes added to `docs/VALIDATION.md`.
 - [x] Phase 9.5 render-scale launcher wiring shipped (steps 50/75/100, presets stay 100); menu screen 2026-12-10 on `30c1f958`: escala 75 (11.4 ms GPU, 58.4 fps) and 50 (9.7 ms, 61.6 fps) clean vs control 14.7 ms/49.95 fps — gameplay-HUD gate still open before any preset change.
 - [x] Phase 9.3a layout-mismatch transfer skip screened 2026-12-10: activated (calls 9.0→1.0/f) but black menu scene — rejected, patch 67 stays default-off.
+- [x] Phase 9.6 present FSR/CAS/dither controls implemented and menu-screened on `30c1f958` (2026-12-15): clean bilinear/CAS/FSR at 100/75/50%; Balanced preset uses CAS, Performance/Compatibility stay bilinear, and FSR/dither stay opt-in.
+- [x] Phase 9.7 UE3 per-effect controls implemented with guest-verified offsets and device-validated: default sentinel boot clean, all 35 exposed overrides `writes=35/35`, gameplay-HUD gate passed with FSR+dither and UE3 overrides visible; rejected `DirectionalLightmaps` crash field removed. Grouped presets now set Balanced mid-tier stops/effects (CAS), Performance aggressive low/off profile (bilinear), Compatibility stock sentinels; device menu boots and Balanced/Performance gameplay-HUD retests passed.
 
 ## 18. References
 

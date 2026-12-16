@@ -158,9 +158,9 @@ REXCVAR_DEFINE_INT32(bl_ue3_dynamic_shadows, -1, kCategory,
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 REXCVAR_DEFINE_INT32(bl_ue3_post_processing, -1, kCategory,
-                     "UE3 post-processing UBOOLs applied in "
+                     "Legacy UE3 aggregate post-processing fallback applied in "
                      "FSystemSettings::ApplyNewSettings (-1=game default, "
-                     "0=Off/Reduced, 1=On)")
+                     "0=Off/Reduced, 1=On; per-effect bl_ue3_* CVARs override)")
     .range(-1, 1)
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
@@ -169,4 +169,185 @@ REXCVAR_DEFINE_INT32(bl_ue3_particle_lod_bias, -1, kCategory,
                      "FSystemSettings::ApplyNewSettings (-1=game default, "
                      "0=High, 1=Medium, 2=Low)")
     .range(-1, 2)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_motion_blur, -1, kCategory,
+                     "UE3 MotionBlur UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_depth_of_field, -1, kCategory,
+                     "UE3 DepthOfField UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_ambient_occlusion, -1, kCategory,
+                     "UE3 AmbientOcclusion UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_bloom, -1, kCategory,
+                     "UE3 Bloom UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_allow_light_shafts, -1, kCategory,
+                     "UE3 bAllowLightShafts UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_distortion, -1, kCategory,
+                     "UE3 Distortion UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_fog_volumes, -1, kCategory,
+                     "UE3 FogVolumes UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_filtered_distortion, -1, kCategory,
+                     "UE3 FilteredDistortion UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_lens_flares, -1, kCategory,
+                     "UE3 LensFlares UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_allow_radial_blur, -1, kCategory,
+                     "UE3 AllowRadialBlur UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_allow_subsurface_scattering, -1, kCategory,
+                     "UE3 AllowSubsurfaceScattering UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_dynamic_lights, -1, kCategory,
+                     "UE3 DynamicLights UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_light_environment_shadows, -1, kCategory,
+                     "UE3 LightEnvironmentShadows UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_sh_secondary_lighting, -1, kCategory,
+                     "UE3 SHSecondaryLighting UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_static_decals, -1, kCategory,
+                     "UE3 StaticDecals UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_dynamic_decals, -1, kCategory,
+                     "UE3 DynamicDecals UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_unbatched_decals, -1, kCategory,
+                     "UE3 UnbatchedDecals UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_foreground_shadows_on_world, -1, kCategory,
+                     "UE3 bEnableForegroundShadowsOnWorld UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_hardware_shadow_filtering, -1, kCategory,
+                     "UE3 bAllowHardwareShadowFiltering UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_whole_scene_dominant_shadows, -1, kCategory,
+                     "UE3 bAllowWholeSceneDominantShadows UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_high_precision_gbuffers, -1, kCategory,
+                     "UE3 HighPrecisionGBuffers UBOOL applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Off, 1=On)")
+    .range(-1, 1)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_texture_quality, -1, kCategory,
+                     "UE3 TextureQuality stop applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Low, 1=Medium, 2=High)")
+    .range(-1, 2)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_view_distance, -1, kCategory,
+                     "UE3 ViewDistance stop applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Low, 1=Medium, "
+                     "2=High, 3=Ultra)")
+    .range(-1, 3)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_max_anisotropy, -1, kCategory,
+                     "UE3 MaxAnisotropy stop applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 1..16)")
+    .range(-1, 16)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_shadow_cascades, -1, kCategory,
+                     "UE3 ShadowCascades stop applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 1..4)")
+    .range(-1, 4)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_max_shadow_resolution, -1, kCategory,
+                     "UE3 MaxShadowResolution stop applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 128..4096)")
+    .range(-1, 4096)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_shadow_distance_multiplier, 0, kCategory,
+                     "UE3 ShadowDistanceMultiplier percent applied in "
+                     "FSystemSettings::ApplyNewSettings (0=default, 10..400 = 0.10..4.00x)")
+    .range(0, 400)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_number_of_decals, -1, kCategory,
+                     "UE3 NumberOfDecals stop applied in "
+                     "FSystemSettings::ApplyNewSettings (-1=default, 0=Low, 1=Medium, 2=High)")
+    .range(-1, 2)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_decal_cull_distance_scale, 0, kCategory,
+                     "UE3 DecalCullDistanceScale percent applied in "
+                     "FSystemSettings::ApplyNewSettings (0=default, 1..400 = 0.01..4.00x)")
+    .range(0, 400)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_INT32(bl_ue3_skeletal_mesh_lod_bias, -99, kCategory,
+                     "UE3 SkeletalMeshLODBias applied in "
+                     "FSystemSettings::ApplyNewSettings (-99=default, -2..2)")
+    .range(-99, 2)
     .lifecycle(rex::cvar::Lifecycle::kHotReload);

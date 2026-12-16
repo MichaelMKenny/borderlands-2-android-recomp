@@ -82,9 +82,44 @@ REXCVAR_DECLARE(bool, bl_reflect_probe);
 // -1 = default (else 0=Low, 1=Medium, 2=High, 3=Ultra), dynamic shadows
 // -1 = default (else 0=Off, 1=On), post-processing -1 = default (else
 // 0=Off/Reduced, 1=On applied to all 7 post-processing fields), particle
-// LOD bias -1 = default (else 0=High, 1=Medium, 2=Low).
+// LOD bias -1 = default (else 0=High, 1=Medium, 2=Low). Per-effect CVARs
+// default to -1 (use bl_ue3_post_processing fallback, then game default) and
+// override one FSystemSettings field when set to 0=Off or 1=On.
 REXCVAR_DECLARE(int32_t, bl_ue3_draw_distance_scale);
 REXCVAR_DECLARE(int32_t, bl_ue3_detail_mode);
 REXCVAR_DECLARE(int32_t, bl_ue3_dynamic_shadows);
 REXCVAR_DECLARE(int32_t, bl_ue3_post_processing);
 REXCVAR_DECLARE(int32_t, bl_ue3_particle_lod_bias);
+REXCVAR_DECLARE(int32_t, bl_ue3_motion_blur);
+REXCVAR_DECLARE(int32_t, bl_ue3_depth_of_field);
+REXCVAR_DECLARE(int32_t, bl_ue3_ambient_occlusion);
+REXCVAR_DECLARE(int32_t, bl_ue3_bloom);
+REXCVAR_DECLARE(int32_t, bl_ue3_allow_light_shafts);
+REXCVAR_DECLARE(int32_t, bl_ue3_distortion);
+REXCVAR_DECLARE(int32_t, bl_ue3_fog_volumes);
+// Guest-verified per-effect and quality-stop CVARs (defaults preserve game
+// defaults: -1 for bool/stops where -1 is not a valid value, 0 for percent
+// stops, -99 for SkeletalMeshLODBias which accepts -2..2).
+REXCVAR_DECLARE(int32_t, bl_ue3_filtered_distortion);
+REXCVAR_DECLARE(int32_t, bl_ue3_lens_flares);
+REXCVAR_DECLARE(int32_t, bl_ue3_allow_radial_blur);
+REXCVAR_DECLARE(int32_t, bl_ue3_allow_subsurface_scattering);
+REXCVAR_DECLARE(int32_t, bl_ue3_dynamic_lights);
+REXCVAR_DECLARE(int32_t, bl_ue3_light_environment_shadows);
+REXCVAR_DECLARE(int32_t, bl_ue3_sh_secondary_lighting);
+REXCVAR_DECLARE(int32_t, bl_ue3_static_decals);
+REXCVAR_DECLARE(int32_t, bl_ue3_dynamic_decals);
+REXCVAR_DECLARE(int32_t, bl_ue3_unbatched_decals);
+REXCVAR_DECLARE(int32_t, bl_ue3_foreground_shadows_on_world);
+REXCVAR_DECLARE(int32_t, bl_ue3_hardware_shadow_filtering);
+REXCVAR_DECLARE(int32_t, bl_ue3_whole_scene_dominant_shadows);
+REXCVAR_DECLARE(int32_t, bl_ue3_high_precision_gbuffers);
+REXCVAR_DECLARE(int32_t, bl_ue3_texture_quality);
+REXCVAR_DECLARE(int32_t, bl_ue3_view_distance);
+REXCVAR_DECLARE(int32_t, bl_ue3_max_anisotropy);
+REXCVAR_DECLARE(int32_t, bl_ue3_shadow_cascades);
+REXCVAR_DECLARE(int32_t, bl_ue3_max_shadow_resolution);
+REXCVAR_DECLARE(int32_t, bl_ue3_shadow_distance_multiplier);
+REXCVAR_DECLARE(int32_t, bl_ue3_number_of_decals);
+REXCVAR_DECLARE(int32_t, bl_ue3_decal_cull_distance_scale);
+REXCVAR_DECLARE(int32_t, bl_ue3_skeletal_mesh_lod_bias);

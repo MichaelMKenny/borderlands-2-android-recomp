@@ -22,6 +22,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Shared config overlay dialog for editing files/home/borderlands.toml.
@@ -40,15 +42,81 @@ public final class ConfigOverlayDialog {
     private static final int[] UE3_DETAIL_MODE_VALUES = {-1, 0, 1, 2};
     private static final String[] UE3_DYNAMIC_SHADOWS_LABELS = {"Default", "Off", "On"};
     private static final int[] UE3_DYNAMIC_SHADOWS_VALUES = {-1, 0, 1};
-    private static final String[] UE3_POST_PROCESSING_LABELS =
-            {"Default", "Off (Faster)", "On"};
-    private static final int[] UE3_POST_PROCESSING_VALUES = {-1, 0, 1};
     private static final String[] UE3_PARTICLE_LOD_BIAS_LABELS =
             {"Default", "High (0)", "Medium (1)", "Low (2)"};
     private static final int[] UE3_PARTICLE_LOD_BIAS_VALUES = {-1, 0, 1, 2};
+    private static final String[] UE3_BOOL_LABELS = {"Default", "Off", "On"};
+    private static final int[] UE3_BOOL_VALUES = {-1, 0, 1};
+    private static final String[] UE3_TEXTURE_QUALITY_LABELS =
+            {"Default", "Low (0)", "Medium (1)", "High (2)"};
+    private static final int[] UE3_TEXTURE_QUALITY_VALUES = {-1, 0, 1, 2};
+    private static final String[] UE3_VIEW_DISTANCE_LABELS =
+            {"Default", "Low (0)", "Medium (1)", "High (2)", "Ultra (3)"};
+    private static final int[] UE3_VIEW_DISTANCE_VALUES = {-1, 0, 1, 2, 3};
+    private static final String[] UE3_MAX_ANISOTROPY_LABELS =
+            {"Default", "1x", "2x", "4x", "8x", "16x"};
+    private static final int[] UE3_MAX_ANISOTROPY_VALUES = {-1, 1, 2, 4, 8, 16};
+    private static final String[] UE3_SHADOW_CASCADES_LABELS =
+            {"Default", "1", "2", "3", "4"};
+    private static final int[] UE3_SHADOW_CASCADES_VALUES = {-1, 1, 2, 3, 4};
+    private static final String[] UE3_MAX_SHADOW_RESOLUTION_LABELS =
+            {"Default", "512", "768", "1024", "1536", "2048"};
+    private static final int[] UE3_MAX_SHADOW_RESOLUTION_VALUES =
+            {-1, 512, 768, 1024, 1536, 2048};
+    private static final String[] UE3_SHADOW_DISTANCE_MULTIPLIER_LABELS =
+            {"Default", "0.5x (50%)", "0.7x (70%)", "1.0x (100%)", "1.3x (130%)",
+                    "1.5x (150%)", "2.0x (200%)"};
+    private static final int[] UE3_SHADOW_DISTANCE_MULTIPLIER_VALUES =
+            {0, 50, 70, 100, 130, 150, 200};
+    private static final String[] UE3_NUMBER_OF_DECALS_LABELS =
+            {"Default", "Low (0)", "Medium (1)", "High (2)"};
+    private static final int[] UE3_NUMBER_OF_DECALS_VALUES = {-1, 0, 1, 2};
+    private static final String[] UE3_DECAL_CULL_SCALE_LABELS =
+            {"Default", "0.2x (20%)", "0.4x (40%)", "0.6x (60%)", "0.8x (80%)",
+                    "1.0x (100%)"};
+    private static final int[] UE3_DECAL_CULL_SCALE_VALUES = {0, 20, 40, 60, 80, 100};
+    private static final String[] UE3_SKELETAL_LOD_LABELS =
+            {"Default", "-2", "-1", "0", "+1", "+2"};
+    private static final int[] UE3_SKELETAL_LOD_VALUES = {-99, -2, -1, 0, 1, 2};
+
+    private interface IntGetter {
+        int get(ConfigStore store);
+    }
+
+    private interface IntSetter {
+        void set(ConfigStore store, int value);
+    }
+
+    private static final class Ue3Choice {
+        final String title;
+        final String hint;
+        final String[] labels;
+        final int[] values;
+        final IntGetter getter;
+        final IntSetter setter;
+        Spinner spinner;
+
+        Ue3Choice(String title, String hint, String[] labels, int[] values,
+                  IntGetter getter, IntSetter setter) {
+            this.title = title;
+            this.hint = hint;
+            this.labels = labels;
+            this.values = values;
+            this.getter = getter;
+            this.setter = setter;
+        }
+    }
     private static final String[] RENDER_SCALE_LABELS =
             {"100% (native)", "75%", "50% (fastest, blurry)"};
     private static final int[] RENDER_SCALE_VALUES = {100, 75, 50};
+    private static final String[] PRESENT_EFFECT_VALUES = {
+            ConfigStore.PRESENT_EFFECT_BILINEAR,
+            ConfigStore.PRESENT_EFFECT_CAS,
+            ConfigStore.PRESENT_EFFECT_FSR};
+    private static final String[] PRESENT_EFFECT_LABELS = {
+            "Bilinear (stock)", "CAS (sharpen)", "FSR 1 EASU + RCAS"};
+    private static final double[] PRESENT_FSR_SHARPNESS_PRESETS =
+            {0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0};
     private static final String[] AUDIO_LATENCY_VALUES = {"low", "balanced", "safe"};
     private static final String[] AUDIO_LATENCY_LABELS = {
             "Low (~80 ms, may crackle)", "Balanced (~130 ms)", "Safe (~300 ms, default)"};
@@ -132,6 +200,18 @@ public final class ConfigOverlayDialog {
 
         Spinner spRenderScale = makeSpinner(themed, RENDER_SCALE_LABELS,
                 indexOfInt(RENDER_SCALE_VALUES, store.renderScalePct));
+        final double currentPresentSharpness =
+                ConfigStore.sanitizePresentFsrSharpness(store.presentFsrSharpnessReduction);
+        final double[] presentSharpnessValues =
+                presentSharpnessValues(currentPresentSharpness);
+        final String[] presentSharpnessLabels =
+                presentSharpnessLabels(presentSharpnessValues);
+        Spinner spPresentEffect = makeSpinner(themed, PRESENT_EFFECT_LABELS,
+                indexOf(PRESENT_EFFECT_VALUES,
+                        ConfigStore.sanitizePresentEffect(store.presentEffect)));
+        Spinner spPresentSharpness = makeSpinner(themed, presentSharpnessLabels,
+                indexOfDouble(presentSharpnessValues, currentPresentSharpness));
+        Switch swPresentDither = makeSwitch(themed, "Output dithering", store.presentDither);
         Spinner spReadback = makeSpinner(themed, READBACK_OPTIONS,
                 indexOf(READBACK_OPTIONS, store.readbackResolve));
         Spinner spPipeThreads = makeSpinner(themed, THREAD_LABELS,
@@ -142,10 +222,13 @@ public final class ConfigOverlayDialog {
                 indexOfInt(UE3_DETAIL_MODE_VALUES, store.ue3DetailMode));
         Spinner spUe3DynamicShadows = makeSpinner(themed, UE3_DYNAMIC_SHADOWS_LABELS,
                 indexOfInt(UE3_DYNAMIC_SHADOWS_VALUES, store.ue3DynamicShadows));
-        Spinner spUe3PostProcessing = makeSpinner(themed, UE3_POST_PROCESSING_LABELS,
-                indexOfInt(UE3_POST_PROCESSING_VALUES, store.ue3PostProcessing));
         Spinner spUe3ParticleLodBias = makeSpinner(themed, UE3_PARTICLE_LOD_BIAS_LABELS,
                 indexOfInt(UE3_PARTICLE_LOD_BIAS_VALUES, store.ue3ParticleLodBias));
+        List<Ue3Choice> ue3Choices = buildUe3Choices();
+        for (Ue3Choice choice : ue3Choices) {
+            choice.spinner = makeSpinner(themed, choice.labels,
+                    indexOfInt(choice.values, choice.getter.get(store)));
+        }
         Spinner spAudioLatency = makeSpinner(themed, AUDIO_LATENCY_LABELS,
                 indexOf(AUDIO_LATENCY_VALUES, store.getAudioLatencyMode()));
 
@@ -166,6 +249,12 @@ public final class ConfigOverlayDialog {
             swConstantDedupCache.setChecked(store.constantDedupCache);
             spRenderScale.setSelection(
                     indexOfInt(RENDER_SCALE_VALUES, store.renderScalePct));
+            spPresentEffect.setSelection(indexOf(PRESENT_EFFECT_VALUES,
+                    ConfigStore.sanitizePresentEffect(store.presentEffect)));
+            spPresentSharpness.setSelection(indexOfDouble(presentSharpnessValues,
+                    ConfigStore.sanitizePresentFsrSharpness(
+                            store.presentFsrSharpnessReduction)));
+            swPresentDither.setChecked(store.presentDither);
             spReadback.setSelection(indexOf(READBACK_OPTIONS, store.readbackResolve));
             spPipeThreads.setSelection(indexOfInt(THREAD_VALUES, store.pipelineThreads));
             spUe3DrawDistance.setSelection(
@@ -174,10 +263,12 @@ public final class ConfigOverlayDialog {
                     indexOfInt(UE3_DETAIL_MODE_VALUES, store.ue3DetailMode));
             spUe3DynamicShadows.setSelection(
                     indexOfInt(UE3_DYNAMIC_SHADOWS_VALUES, store.ue3DynamicShadows));
-            spUe3PostProcessing.setSelection(
-                    indexOfInt(UE3_POST_PROCESSING_VALUES, store.ue3PostProcessing));
             spUe3ParticleLodBias.setSelection(
                     indexOfInt(UE3_PARTICLE_LOD_BIAS_VALUES, store.ue3ParticleLodBias));
+            for (Ue3Choice choice : ue3Choices) {
+                choice.spinner.setSelection(
+                        indexOfInt(choice.values, choice.getter.get(store)));
+            }
             spAudioLatency.setSelection(
                     indexOf(AUDIO_LATENCY_VALUES, store.getAudioLatencyMode()));
         };
@@ -222,6 +313,24 @@ public final class ConfigOverlayDialog {
             @Override
             public void onNothingSelected(AdapterView<?> p) {}
         });
+        spPresentEffect.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                store.presentEffect = PRESENT_EFFECT_VALUES[pos];
+            }
+            @Override
+            public void onNothingSelected(AdapterView<?> p) {}
+        });
+        spPresentSharpness.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                store.presentFsrSharpnessReduction = presentSharpnessValues[pos];
+            }
+            @Override
+            public void onNothingSelected(AdapterView<?> p) {}
+        });
+        swPresentDither.setOnCheckedChangeListener(
+                (b, on) -> store.presentDither = on);
         spReadback.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -262,14 +371,6 @@ public final class ConfigOverlayDialog {
             @Override
             public void onNothingSelected(AdapterView<?> p) {}
         });
-        spUe3PostProcessing.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                store.ue3PostProcessing = UE3_POST_PROCESSING_VALUES[pos];
-            }
-            @Override
-            public void onNothingSelected(AdapterView<?> p) {}
-        });
         spUe3ParticleLodBias.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -278,6 +379,16 @@ public final class ConfigOverlayDialog {
             @Override
             public void onNothingSelected(AdapterView<?> p) {}
         });
+        for (Ue3Choice choice : ue3Choices) {
+            choice.spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override
+                public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                    choice.setter.set(store, choice.values[pos]);
+                }
+                @Override
+                public void onNothingSelected(AdapterView<?> p) {}
+            });
+        }
         spAudioLatency.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -298,6 +409,18 @@ public final class ConfigOverlayDialog {
                         + "softer image. 100% is native. Effects that read the scene (post-processing) "
                         + "may look smeared at lower scales.",
                 spRenderScale));
+        panel.addView(settingRow(activity, "Present upscaler (restart to apply)",
+                "Bilinear is stock. CAS and FSR 1 (EASU + RCAS) sharpen the final "
+                        + "guest-output copy when it is scaled to your screen; restart the game "
+                        + "after changing. This runs after rendering and does not undo the soft "
+                        + "stretch from Render resolution below 100%.", spPresentEffect));
+        panel.addView(settingRow(activity, "FSR sharpness reduction (restart to apply)",
+                "RCAS sharpness in stops for the FSR 1 upscaler: 0.0 is sharpest, "
+                        + "0.2 is the default, 2.0 is softest. Used only when Present upscaler "
+                        + "is FSR 1.", spPresentSharpness));
+        panel.addView(settingRow(activity, "Output dithering (restart to apply)",
+                "Adds dithering in the final present pass to reduce color banding; "
+                        + "off by default.", swPresentDither));
         panel.addView(settingRow(activity, "Readback resolve",
                 "Controls GPU readback resolution: Fast is optimized, None skips it, "
                         + "and Full uses the conservative path.", spReadback));
@@ -339,6 +462,15 @@ public final class ConfigOverlayDialog {
         panel.addView(settingRow(activity, "Constant upload dedup cache (faster)",
                 "Caches repeated System+Fetch constant uploads within a frame "
                         + "to reduce upload work.", swConstantDedupCache));
+        panel.addView(sectionHeader(activity, "UE3 Graphics (experimental, restart to apply)"));
+        LinearLayout ue3ResetRow = new LinearLayout(themed);
+        ue3ResetRow.setOrientation(LinearLayout.HORIZONTAL);
+        ue3ResetRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        ue3ResetRow.addView(smallButton(activity, "Reset UE3 to Defaults", 0xFF4A2C2A, v -> {
+            store.resetUe3Defaults();
+            syncUi.run();
+        }));
+        panel.addView(ue3ResetRow);
         panel.addView(settingRow(activity, "UE3 draw distance scale (experimental)",
                 "Experimental: scales UE3 MaxDrawDistanceScale (and the foliage draw radius). "
                         + "Default keeps the game setting; lower percentages can "
@@ -350,15 +482,13 @@ public final class ConfigOverlayDialog {
                 "Experimental: turns UE3 dynamic shadows off or on. Default keeps the game "
                         + "setting; Off can improve performance but may cause crashes or "
                         + "visual issues on some drivers.", spUe3DynamicShadows));
-        panel.addView(settingRow(activity, "UE3 Post-Processing (experimental)",
-                "Experimental: turns UE3 post-processing effects (motion blur, depth of field, "
-                        + "ambient occlusion, bloom, light shafts, distortion, and "
-                        + "fog volumes) off or on. Default keeps the game setting; "
-                        + "Off can improve performance.", spUe3PostProcessing));
         panel.addView(settingRow(activity, "UE3 Particle Detail (experimental)",
                 "Experimental: sets UE3 particle detail via ParticleLODBias: High (0), "
                         + "Medium (1), or Low (2). Default keeps the game setting; "
                         + "Low reduces particle work.", spUe3ParticleLodBias));
+        for (Ue3Choice choice : ue3Choices) {
+            panel.addView(settingRow(activity, choice.title, choice.hint, choice.spinner));
+        }
         panel.addView(settingRow(activity, "Audio Latency",
                 "Controls audio buffering: Low is most responsive but may crackle; "
                         + "Safe uses larger buffers (~300 ms) and is best for low-end devices.",
@@ -460,6 +590,94 @@ public final class ConfigOverlayDialog {
         return dialog;
     }
 
+    private static Ue3Choice ue3Bool(String title, String hint,
+                                     IntGetter getter, IntSetter setter) {
+        return new Ue3Choice(title, hint, UE3_BOOL_LABELS, UE3_BOOL_VALUES, getter, setter);
+    }
+
+    private static List<Ue3Choice> buildUe3Choices() {
+        List<Ue3Choice> choices = new ArrayList<>();
+        choices.add(ue3Bool("UE3 Motion Blur", "Per-effect override for MotionBlur. Default preserves the game setting.",
+                s -> s.ue3MotionBlur, (s, v) -> s.ue3MotionBlur = v));
+        choices.add(ue3Bool("UE3 Depth of Field", "Per-effect override for DepthOfField. Default preserves the game setting.",
+                s -> s.ue3DepthOfField, (s, v) -> s.ue3DepthOfField = v));
+        choices.add(ue3Bool("UE3 Ambient Occlusion", "Per-effect override for AmbientOcclusion. Default preserves the game setting.",
+                s -> s.ue3AmbientOcclusion, (s, v) -> s.ue3AmbientOcclusion = v));
+        choices.add(ue3Bool("UE3 Bloom", "Per-effect override for Bloom. Default preserves the game setting.",
+                s -> s.ue3Bloom, (s, v) -> s.ue3Bloom = v));
+        choices.add(ue3Bool("UE3 Light Shafts", "Per-effect override for bAllowLightShafts. Default preserves the game setting.",
+                s -> s.ue3AllowLightShafts, (s, v) -> s.ue3AllowLightShafts = v));
+        choices.add(ue3Bool("UE3 Distortion", "Per-effect override for Distortion. Default preserves the game setting.",
+                s -> s.ue3Distortion, (s, v) -> s.ue3Distortion = v));
+        choices.add(ue3Bool("UE3 Fog Volumes", "Per-effect override for FogVolumes. Default preserves the game setting.",
+                s -> s.ue3FogVolumes, (s, v) -> s.ue3FogVolumes = v));
+        choices.add(ue3Bool("UE3 Filtered Distortion", "Per-effect override for FilteredDistortion.",
+                s -> s.ue3FilteredDistortion, (s, v) -> s.ue3FilteredDistortion = v));
+        choices.add(ue3Bool("UE3 Lens Flares", "Per-effect override for LensFlares.",
+                s -> s.ue3LensFlares, (s, v) -> s.ue3LensFlares = v));
+        choices.add(ue3Bool("UE3 Radial Blur", "Per-effect override for AllowRadialBlur.",
+                s -> s.ue3AllowRadialBlur, (s, v) -> s.ue3AllowRadialBlur = v));
+        choices.add(ue3Bool("UE3 Subsurface Scattering", "Per-effect override for AllowSubsurfaceScattering.",
+                s -> s.ue3AllowSubsurfaceScattering, (s, v) -> s.ue3AllowSubsurfaceScattering = v));
+        choices.add(ue3Bool("UE3 Dynamic Lights", "Per-effect override for DynamicLights.",
+                s -> s.ue3DynamicLights, (s, v) -> s.ue3DynamicLights = v));
+        choices.add(ue3Bool("UE3 Light Environment Shadows", "Per-effect override for LightEnvironmentShadows.",
+                s -> s.ue3LightEnvironmentShadows, (s, v) -> s.ue3LightEnvironmentShadows = v));
+        choices.add(ue3Bool("UE3 SH Secondary Lighting", "Per-effect override for SHSecondaryLighting.",
+                s -> s.ue3ShSecondaryLighting, (s, v) -> s.ue3ShSecondaryLighting = v));
+        choices.add(ue3Bool("UE3 Static Decals", "Per-effect override for StaticDecals.",
+                s -> s.ue3StaticDecals, (s, v) -> s.ue3StaticDecals = v));
+        choices.add(ue3Bool("UE3 Dynamic Decals", "Per-effect override for DynamicDecals.",
+                s -> s.ue3DynamicDecals, (s, v) -> s.ue3DynamicDecals = v));
+        choices.add(ue3Bool("UE3 Unbatched Decals", "Per-effect override for UnbatchedDecals.",
+                s -> s.ue3UnbatchedDecals, (s, v) -> s.ue3UnbatchedDecals = v));
+        choices.add(ue3Bool("UE3 Foreground Shadows on World", "Per-effect override for bEnableForegroundShadowsOnWorld.",
+                s -> s.ue3ForegroundShadowsOnWorld, (s, v) -> s.ue3ForegroundShadowsOnWorld = v));
+        choices.add(ue3Bool("UE3 Hardware Shadow Filtering", "Per-effect override for bAllowHardwareShadowFiltering.",
+                s -> s.ue3HardwareShadowFiltering, (s, v) -> s.ue3HardwareShadowFiltering = v));
+        choices.add(ue3Bool("UE3 Whole-Scene Dominant Shadows", "Per-effect override for bAllowWholeSceneDominantShadows.",
+                s -> s.ue3WholeSceneDominantShadows, (s, v) -> s.ue3WholeSceneDominantShadows = v));
+        choices.add(ue3Bool("UE3 High-Precision G-Buffers", "Per-effect override for HighPrecisionGBuffers.",
+                s -> s.ue3HighPrecisionGBuffers, (s, v) -> s.ue3HighPrecisionGBuffers = v));
+        choices.add(new Ue3Choice("UE3 Texture Quality",
+                "TextureQuality stop: Low (0), Medium (1), or High (2). Default preserves the game setting.",
+                UE3_TEXTURE_QUALITY_LABELS, UE3_TEXTURE_QUALITY_VALUES,
+                s -> s.ue3TextureQuality, (s, v) -> s.ue3TextureQuality = v));
+        choices.add(new Ue3Choice("UE3 View Distance",
+                "ViewDistance stop: Low (0), Medium (1), High (2), or Ultra (3). Default preserves the game setting.",
+                UE3_VIEW_DISTANCE_LABELS, UE3_VIEW_DISTANCE_VALUES,
+                s -> s.ue3ViewDistance, (s, v) -> s.ue3ViewDistance = v));
+        choices.add(new Ue3Choice("UE3 Max Anisotropy",
+                "MaxAnisotropy stop: 1x through 16x. Default preserves the game setting.",
+                UE3_MAX_ANISOTROPY_LABELS, UE3_MAX_ANISOTROPY_VALUES,
+                s -> s.ue3MaxAnisotropy, (s, v) -> s.ue3MaxAnisotropy = v));
+        choices.add(new Ue3Choice("UE3 Shadow Cascades",
+                "ShadowCascades stop: 1 through 4. Default preserves the game setting.",
+                UE3_SHADOW_CASCADES_LABELS, UE3_SHADOW_CASCADES_VALUES,
+                s -> s.ue3ShadowCascades, (s, v) -> s.ue3ShadowCascades = v));
+        choices.add(new Ue3Choice("UE3 Max Shadow Resolution",
+                "MaxShadowResolution stop: 512 through 2048. Default preserves the game setting.",
+                UE3_MAX_SHADOW_RESOLUTION_LABELS, UE3_MAX_SHADOW_RESOLUTION_VALUES,
+                s -> s.ue3MaxShadowResolution, (s, v) -> s.ue3MaxShadowResolution = v));
+        choices.add(new Ue3Choice("UE3 Shadow Distance Multiplier",
+                "ShadowDistanceMultiplier: 0.5x through 2.0x. Default preserves the game setting.",
+                UE3_SHADOW_DISTANCE_MULTIPLIER_LABELS, UE3_SHADOW_DISTANCE_MULTIPLIER_VALUES,
+                s -> s.ue3ShadowDistanceMultiplier, (s, v) -> s.ue3ShadowDistanceMultiplier = v));
+        choices.add(new Ue3Choice("UE3 Number of Decals",
+                "NumberOfDecals stop: Low (0), Medium (1), or High (2). Default preserves the game setting.",
+                UE3_NUMBER_OF_DECALS_LABELS, UE3_NUMBER_OF_DECALS_VALUES,
+                s -> s.ue3NumberOfDecals, (s, v) -> s.ue3NumberOfDecals = v));
+        choices.add(new Ue3Choice("UE3 Decal Cull Distance Scale",
+                "DecalCullDistanceScale: 0.2x through 1.0x. Default preserves the game setting.",
+                UE3_DECAL_CULL_SCALE_LABELS, UE3_DECAL_CULL_SCALE_VALUES,
+                s -> s.ue3DecalCullDistanceScale, (s, v) -> s.ue3DecalCullDistanceScale = v));
+        choices.add(new Ue3Choice("UE3 Skeletal Mesh LOD Bias",
+                "SkeletalMeshLODBias: -2 through +2. Default preserves the game setting.",
+                UE3_SKELETAL_LOD_LABELS, UE3_SKELETAL_LOD_VALUES,
+                s -> s.ue3SkeletalMeshLodBias, (s, v) -> s.ue3SkeletalMeshLodBias = v));
+        return choices;
+    }
+
     private static boolean saveWithToast(Activity activity, File homeDir, ConfigStore store) {
         try {
             store.save(homeDir);
@@ -559,6 +777,57 @@ public final class ConfigOverlayDialog {
     private static int indexOfInt(int[] arr, int val) {
         for (int i = 0; i < arr.length; i++) {
             if (arr[i] == val) return i;
+        }
+        return 0;
+    }
+
+    private static double[] presentSharpnessValues(double current) {
+        boolean hasCurrent = false;
+        for (double preset : PRESENT_FSR_SHARPNESS_PRESETS) {
+            if (Double.compare(preset, current) == 0) {
+                hasCurrent = true;
+                break;
+            }
+        }
+        if (hasCurrent) {
+            return PRESENT_FSR_SHARPNESS_PRESETS;
+        }
+        double[] values = new double[PRESENT_FSR_SHARPNESS_PRESETS.length + 1];
+        int i = 0;
+        boolean inserted = false;
+        for (double preset : PRESENT_FSR_SHARPNESS_PRESETS) {
+            if (!inserted && current < preset) {
+                values[i++] = current;
+                inserted = true;
+            }
+            values[i++] = preset;
+        }
+        if (!inserted) {
+            values[i] = current;
+        }
+        return values;
+    }
+
+    private static String[] presentSharpnessLabels(double[] values) {
+        String[] labels = new String[values.length];
+        for (int i = 0; i < values.length; i++) {
+            double v = values[i];
+            String label = Double.toString(v);
+            if (v == 0.0) {
+                label += " (sharpest)";
+            } else if (v == ConfigStore.PRESENT_FSR_SHARPNESS_DEFAULT) {
+                label += " (default)";
+            } else if (v == ConfigStore.PRESENT_FSR_SHARPNESS_MAX) {
+                label += " (softest)";
+            }
+            labels[i] = label;
+        }
+        return labels;
+    }
+
+    private static int indexOfDouble(double[] arr, double val) {
+        for (int i = 0; i < arr.length; i++) {
+            if (Double.compare(arr[i], val) == 0) return i;
         }
         return 0;
     }

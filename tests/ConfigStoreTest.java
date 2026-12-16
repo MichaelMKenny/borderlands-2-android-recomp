@@ -14,8 +14,10 @@ public final class ConfigStoreTest {
             testDefaultsWhenMissing(tmpRoot);
             testParseAllKeysAndInlineComments(tmpRoot);
             testRenderScaleSanitize();
+            testPresentEffectSanitizeAndParse(tmpRoot);
             testInvalidValuesFallback(tmpRoot);
             testAllPresets();
+            testUe3PerEffectKeysResetAndRoundTrip(tmpRoot);
             testSaveCreatesHomeDir(tmpRoot);
             testSavePreservesCommentsCustomKeysAndDeduplicates(tmpRoot);
             testSaveOverwritesReadOnlyToml(tmpRoot);
@@ -62,6 +64,16 @@ public final class ConfigStoreTest {
                 "default==balanced constantDedupCache");
         assertEq(balanced.renderScalePct, s.renderScalePct, "default==balanced renderScalePct");
         assertEq(100, s.renderScalePct, "default renderScalePct is native 100");
+        assertEq(balanced.presentEffect, s.presentEffect, "default==balanced presentEffect");
+        assertEq(balanced.presentFsrSharpnessReduction, s.presentFsrSharpnessReduction,
+                "default==balanced presentFsrSharpnessReduction");
+        assertEq(balanced.presentDither, s.presentDither, "default==balanced presentDither");
+        assertEq("cas", s.presentEffect, "default presentEffect is CAS (Balanced)");
+        assertEq(0.2, s.presentFsrSharpnessReduction,
+                "default presentFsrSharpnessReduction is 0.2");
+        assertEq(false, s.presentDither, "default presentDither is false");
+        assertUe3BalancedProfile(s, "field defaults");
+        assertUe3BalancedProfile(balanced, "balanced preset");
         assertEq(balanced.ue3DrawDistanceScale, s.ue3DrawDistanceScale,
                 "default==balanced ue3DrawDistanceScale");
         assertEq(balanced.ue3DetailMode, s.ue3DetailMode, "default==balanced ue3DetailMode");
@@ -71,6 +83,22 @@ public final class ConfigStoreTest {
                 "default==balanced ue3PostProcessing");
         assertEq(balanced.ue3ParticleLodBias, s.ue3ParticleLodBias,
                 "default==balanced ue3ParticleLodBias");
+        assertEq(balanced.ue3MotionBlur, s.ue3MotionBlur, "default==balanced ue3MotionBlur");
+        assertEq(balanced.ue3DepthOfField, s.ue3DepthOfField,
+                "default==balanced ue3DepthOfField");
+        assertEq(balanced.ue3AmbientOcclusion, s.ue3AmbientOcclusion,
+                "default==balanced ue3AmbientOcclusion");
+        assertEq(balanced.ue3Bloom, s.ue3Bloom, "default==balanced ue3Bloom");
+        assertEq(balanced.ue3AllowLightShafts, s.ue3AllowLightShafts,
+                "default==balanced ue3AllowLightShafts");
+        assertEq(balanced.ue3Distortion, s.ue3Distortion, "default==balanced ue3Distortion");
+        assertEq(balanced.ue3FogVolumes, s.ue3FogVolumes, "default==balanced ue3FogVolumes");
+        assertEq(balanced.ue3StaticDecals, s.ue3StaticDecals,
+                "default==balanced ue3StaticDecals");
+        assertEq(balanced.ue3TextureQuality, s.ue3TextureQuality,
+                "default==balanced ue3TextureQuality");
+        assertEq(balanced.ue3SkeletalMeshLodBias, s.ue3SkeletalMeshLodBias,
+                "default==balanced ue3SkeletalMeshLodBias");
         assertEq(balanced.audioMaxqframes, s.audioMaxqframes, "default==balanced audioMaxqframes");
         assertEq(balanced.audioBombaCola, s.audioBombaCola, "default==balanced audioBombaCola");
         assertEq(balanced.audioDeviceFrames, s.audioDeviceFrames,
@@ -119,6 +147,59 @@ public final class ConfigStoreTest {
         assertEq(100, ConfigStore.sanitizeRenderScalePct(-25), "negative falls back to native");
     }
 
+    private static void testPresentEffectSanitizeAndParse(File tmpRoot) throws Exception {
+        assertEq("bilinear", ConfigStore.sanitizePresentEffect(null), "null effect -> bilinear");
+        assertEq("bilinear", ConfigStore.sanitizePresentEffect("bogus"), "unknown effect -> bilinear");
+        assertEq("bilinear", ConfigStore.sanitizePresentEffect("fsr2"), "temporal fsr2 not exposed");
+        assertEq("bilinear", ConfigStore.sanitizePresentEffect("fsr3"), "temporal fsr3 not exposed");
+        assertEq("cas", ConfigStore.sanitizePresentEffect(" CAS "), "cas normalized");
+        assertEq("fsr", ConfigStore.sanitizePresentEffect("Fsr"), "fsr normalized");
+        assertEq(0.0, ConfigStore.sanitizePresentFsrSharpness(-1.0), "negative sharpness clamps");
+        assertEq(2.0, ConfigStore.sanitizePresentFsrSharpness(9.0), "high sharpness clamps");
+        assertEq(0.2, ConfigStore.sanitizePresentFsrSharpness(Double.NaN), "NaN -> default");
+        assertEq(0.2, ConfigStore.sanitizePresentFsrSharpness(
+                Double.POSITIVE_INFINITY), "Inf -> default");
+
+        File home = new File(tmpRoot, "present-parse");
+        home.mkdirs();
+        Files.writeString(new File(home, ConfigStore.FILE_NAME).toPath(),
+                "present_effect = 'FSR' # inline comment\n"
+                + "present_fsr_sharpness_reduction = 0.45\n"
+                + "present_dither = true\n",
+                StandardCharsets.UTF_8);
+        ConfigStore s = ConfigStore.load(home);
+        assertEq("fsr", s.presentEffect, "parsed present_effect");
+        assertEq(0.45, s.presentFsrSharpnessReduction, "parsed sharpness");
+        assertEq(true, s.presentDither, "parsed dither");
+
+        s.presentEffect = "cas";
+        s.presentFsrSharpnessReduction = 0.75;
+        s.presentDither = false;
+        s.save(home);
+        String content = Files.readString(new File(home, ConfigStore.FILE_NAME).toPath(),
+                StandardCharsets.UTF_8);
+        assertTrue(content.contains("present_effect = \"cas\""), "effect quoted on save");
+        assertTrue(content.contains("present_fsr_sharpness_reduction = 0.75"),
+                "sharpness saved");
+        assertTrue(content.contains("present_dither = false"), "dither saved");
+
+        ConfigStore reloaded = ConfigStore.load(home);
+        assertEq("cas", reloaded.presentEffect, "round-trip effect");
+        assertEq(0.75, reloaded.presentFsrSharpnessReduction, "round-trip sharpness");
+        assertEq(false, reloaded.presentDither, "round-trip dither");
+
+        // Out-of-range/invalid TOML values sanitize on load.
+        Files.writeString(new File(home, ConfigStore.FILE_NAME).toPath(),
+                "present_effect = \"fsr3\"\n"
+                + "present_fsr_sharpness_reduction = 5.5\n"
+                + "present_dither = true\n",
+                StandardCharsets.UTF_8);
+        ConfigStore clamped = ConfigStore.load(home);
+        assertEq("bilinear", clamped.presentEffect, "fsr3 falls back to bilinear");
+        assertEq(2.0, clamped.presentFsrSharpnessReduction, "sharpness clamps on load");
+        assertEq(true, clamped.presentDither, "dither true on load");
+    }
+
     private static void testInvalidValuesFallback(File tmpRoot) throws Exception {
         File home = new File(tmpRoot, "invalid-vals");
         home.mkdirs();
@@ -137,6 +218,9 @@ public final class ConfigStoreTest {
 
         s.applyPreset("performance");
         assertEq(75, s.renderScalePct, "perf renderScalePct uses 75 after menu re-screen");
+        assertEq("bilinear", s.presentEffect, "perf presentEffect stays bilinear");
+        assertEq(0.2, s.presentFsrSharpnessReduction, "perf FSR sharpness default");
+        assertEq(false, s.presentDither, "perf dither default off");
         assertEq(true, s.rbSwap, "perf rbSwap");
         assertEq(true, s.noMsaa, "perf noMsaa");
         assertEq("fast", s.readbackResolve, "perf readback");
@@ -145,6 +229,9 @@ public final class ConfigStoreTest {
         assertEq(false, s.threadPlacement, "perf threadPlacement");
 
         s.applyPreset("compatibility");
+        assertEq("bilinear", s.presentEffect, "compat presentEffect stays bilinear");
+        assertEq(0.2, s.presentFsrSharpnessReduction, "compat FSR sharpness default");
+        assertEq(false, s.presentDither, "compat dither default off");
         assertEq(true, s.rbSwap, "compat rbSwap");
         assertEq(false, s.noMsaa, "compat noMsaa");
         assertEq("full", s.readbackResolve, "compat readback");
@@ -153,12 +240,282 @@ public final class ConfigStoreTest {
         assertEq(false, s.threadPlacement, "compat threadPlacement");
 
         s.applyPreset("balanced");
+        assertEq("cas", s.presentEffect, "bal presentEffect is CAS");
+        assertEq(0.2, s.presentFsrSharpnessReduction, "bal FSR sharpness default");
+        assertEq(false, s.presentDither, "bal dither default off");
         assertEq(true, s.rbSwap, "bal rbSwap");
         assertEq(true, s.noMsaa, "bal noMsaa");
         assertEq("fast", s.readbackResolve, "bal readback");
         assertEq(true, s.asyncShaders, "bal asyncShaders");
         assertEq(-1, s.pipelineThreads, "bal threads");
         assertEq(false, s.threadPlacement, "bal threadPlacement");
+    }
+
+    private static void assertUe3ExtendedDefaults(ConfigStore s, String tag) {
+        assertEq(-1, s.ue3MotionBlur, tag + " motion blur");
+        assertEq(-1, s.ue3DepthOfField, tag + " depth of field");
+        assertEq(-1, s.ue3AmbientOcclusion, tag + " ambient occlusion");
+        assertEq(-1, s.ue3Bloom, tag + " bloom");
+        assertEq(-1, s.ue3AllowLightShafts, tag + " light shafts");
+        assertEq(-1, s.ue3Distortion, tag + " distortion");
+        assertEq(-1, s.ue3FogVolumes, tag + " fog volumes");
+        assertEq(-1, s.ue3FilteredDistortion, tag + " filtered distortion");
+        assertEq(-1, s.ue3LensFlares, tag + " lens flares");
+        assertEq(-1, s.ue3AllowRadialBlur, tag + " radial blur");
+        assertEq(-1, s.ue3AllowSubsurfaceScattering, tag + " sss");
+        assertEq(-1, s.ue3DynamicLights, tag + " dynamic lights");
+        assertEq(-1, s.ue3LightEnvironmentShadows, tag + " light env shadows");
+        assertEq(-1, s.ue3ShSecondaryLighting, tag + " sh secondary lighting");
+        assertEq(-1, s.ue3StaticDecals, tag + " static decals");
+        assertEq(-1, s.ue3DynamicDecals, tag + " dynamic decals");
+        assertEq(-1, s.ue3UnbatchedDecals, tag + " unbatched decals");
+        assertEq(-1, s.ue3ForegroundShadowsOnWorld, tag + " foreground shadows");
+        assertEq(-1, s.ue3HardwareShadowFiltering, tag + " hardware shadow filtering");
+        assertEq(-1, s.ue3WholeSceneDominantShadows, tag + " whole scene shadows");
+        assertEq(-1, s.ue3HighPrecisionGBuffers, tag + " high precision gbuffers");
+        assertEq(-1, s.ue3TextureQuality, tag + " texture quality");
+        assertEq(-1, s.ue3ViewDistance, tag + " view distance");
+        assertEq(-1, s.ue3MaxAnisotropy, tag + " max anisotropy");
+        assertEq(-1, s.ue3ShadowCascades, tag + " shadow cascades");
+        assertEq(-1, s.ue3MaxShadowResolution, tag + " max shadow resolution");
+        assertEq(0, s.ue3ShadowDistanceMultiplier, tag + " shadow distance multiplier");
+        assertEq(-1, s.ue3NumberOfDecals, tag + " number of decals");
+        assertEq(0, s.ue3DecalCullDistanceScale, tag + " decal cull scale");
+        assertEq(-99, s.ue3SkeletalMeshLodBias, tag + " skeletal mesh lod bias");
+        assertEq(-1, s.ue3PostProcessing, tag + " legacy post processing");
+    }
+
+    private static void assertUe3BalancedProfile(ConfigStore s, String tag) {
+        assertEq(80, s.ue3DrawDistanceScale, tag + " draw distance");
+        assertEq(1, s.ue3DetailMode, tag + " detail mode");
+        assertEq(-1, s.ue3DynamicShadows, tag + " dynamic shadows");
+        assertEq(1, s.ue3ParticleLodBias, tag + " particle lod");
+        assertEq(-1, s.ue3PostProcessing, tag + " legacy post processing");
+        assertEq(0, s.ue3MotionBlur, tag + " motion blur");
+        assertEq(1, s.ue3DepthOfField, tag + " depth of field");
+        assertEq(1, s.ue3AmbientOcclusion, tag + " ambient occlusion");
+        assertEq(1, s.ue3Bloom, tag + " bloom");
+        assertEq(1, s.ue3AllowLightShafts, tag + " light shafts");
+        assertEq(1, s.ue3Distortion, tag + " distortion");
+        assertEq(0, s.ue3FogVolumes, tag + " fog volumes");
+        assertEq(1, s.ue3FilteredDistortion, tag + " filtered distortion");
+        assertEq(1, s.ue3LensFlares, tag + " lens flares");
+        assertEq(1, s.ue3AllowRadialBlur, tag + " radial blur");
+        assertEq(1, s.ue3AllowSubsurfaceScattering, tag + " sss");
+        assertEq(1, s.ue3DynamicLights, tag + " dynamic lights");
+        assertEq(1, s.ue3LightEnvironmentShadows, tag + " light env shadows");
+        assertEq(1, s.ue3ShSecondaryLighting, tag + " sh secondary lighting");
+        assertEq(1, s.ue3StaticDecals, tag + " static decals");
+        assertEq(1, s.ue3DynamicDecals, tag + " dynamic decals");
+        assertEq(1, s.ue3UnbatchedDecals, tag + " unbatched decals");
+        assertEq(1, s.ue3ForegroundShadowsOnWorld, tag + " foreground shadows");
+        assertEq(1, s.ue3HardwareShadowFiltering, tag + " hardware shadow filtering");
+        assertEq(1, s.ue3WholeSceneDominantShadows, tag + " whole scene shadows");
+        assertEq(0, s.ue3HighPrecisionGBuffers, tag + " high precision gbuffers");
+        assertEq(1, s.ue3TextureQuality, tag + " texture quality");
+        assertEq(1, s.ue3ViewDistance, tag + " view distance");
+        assertEq(4, s.ue3MaxAnisotropy, tag + " max anisotropy");
+        assertEq(2, s.ue3ShadowCascades, tag + " shadow cascades");
+        assertEq(1024, s.ue3MaxShadowResolution, tag + " max shadow resolution");
+        assertEq(100, s.ue3ShadowDistanceMultiplier, tag + " shadow distance multiplier");
+        assertEq(1, s.ue3NumberOfDecals, tag + " number of decals");
+        assertEq(80, s.ue3DecalCullDistanceScale, tag + " decal cull scale");
+        assertEq(0, s.ue3SkeletalMeshLodBias, tag + " skeletal mesh lod bias");
+    }
+
+    private static void assertUe3CompatibilityProfile(ConfigStore s, String tag) {
+        assertEq(0, s.ue3DrawDistanceScale, tag + " draw distance sentinel");
+        assertEq(-1, s.ue3DetailMode, tag + " detail mode sentinel");
+        assertEq(-1, s.ue3DynamicShadows, tag + " dynamic shadows sentinel");
+        assertEq(-1, s.ue3ParticleLodBias, tag + " particle lod sentinel");
+        assertEq(-1, s.ue3PostProcessing, tag + " legacy post processing");
+        assertEq(0, s.ue3MotionBlur, tag + " motion blur");
+        assertEq(1, s.ue3DepthOfField, tag + " depth of field");
+        assertEq(1, s.ue3AmbientOcclusion, tag + " ambient occlusion");
+        assertEq(1, s.ue3Bloom, tag + " bloom");
+        assertEq(1, s.ue3AllowLightShafts, tag + " light shafts");
+        assertEq(1, s.ue3Distortion, tag + " distortion");
+        assertEq(0, s.ue3FogVolumes, tag + " fog volumes");
+        assertEq(1, s.ue3FilteredDistortion, tag + " filtered distortion");
+        assertEq(1, s.ue3LensFlares, tag + " lens flares");
+        assertEq(1, s.ue3AllowRadialBlur, tag + " radial blur");
+        assertEq(1, s.ue3AllowSubsurfaceScattering, tag + " sss");
+        assertEq(1, s.ue3DynamicLights, tag + " dynamic lights");
+        assertEq(1, s.ue3LightEnvironmentShadows, tag + " light env shadows");
+        assertEq(1, s.ue3ShSecondaryLighting, tag + " sh secondary lighting");
+        assertEq(1, s.ue3StaticDecals, tag + " static decals");
+        assertEq(1, s.ue3DynamicDecals, tag + " dynamic decals");
+        assertEq(1, s.ue3UnbatchedDecals, tag + " unbatched decals");
+        assertEq(1, s.ue3ForegroundShadowsOnWorld, tag + " foreground shadows");
+        assertEq(1, s.ue3HardwareShadowFiltering, tag + " hardware shadow filtering");
+        assertEq(1, s.ue3WholeSceneDominantShadows, tag + " whole scene shadows");
+        assertEq(0, s.ue3HighPrecisionGBuffers, tag + " high precision gbuffers");
+        assertEq(2, s.ue3TextureQuality, tag + " texture quality");
+        assertEq(2, s.ue3ViewDistance, tag + " view distance");
+        assertEq(8, s.ue3MaxAnisotropy, tag + " max anisotropy");
+        assertEq(3, s.ue3ShadowCascades, tag + " shadow cascades");
+        assertEq(1024, s.ue3MaxShadowResolution, tag + " max shadow resolution");
+        assertEq(100, s.ue3ShadowDistanceMultiplier, tag + " shadow distance multiplier");
+        assertEq(1, s.ue3NumberOfDecals, tag + " number of decals");
+        assertEq(100, s.ue3DecalCullDistanceScale, tag + " decal cull scale");
+        assertEq(0, s.ue3SkeletalMeshLodBias, tag + " skeletal mesh lod bias");
+    }
+
+    private static void assertUe3PerformanceProfile(ConfigStore s, String tag) {
+        assertEq(50, s.ue3DrawDistanceScale, tag + " draw distance");
+        assertEq(0, s.ue3DetailMode, tag + " detail mode");
+        assertEq(0, s.ue3DynamicShadows, tag + " dynamic shadows");
+        assertEq(2, s.ue3ParticleLodBias, tag + " particle lod");
+        assertEq(-1, s.ue3PostProcessing, tag + " legacy post processing");
+        assertEq(0, s.ue3MotionBlur, tag + " motion blur");
+        assertEq(0, s.ue3DepthOfField, tag + " depth of field");
+        assertEq(0, s.ue3AmbientOcclusion, tag + " ambient occlusion");
+        assertEq(0, s.ue3Bloom, tag + " bloom");
+        assertEq(0, s.ue3AllowLightShafts, tag + " light shafts");
+        assertEq(0, s.ue3Distortion, tag + " distortion");
+        assertEq(0, s.ue3FogVolumes, tag + " fog volumes");
+        assertEq(0, s.ue3FilteredDistortion, tag + " filtered distortion");
+        assertEq(0, s.ue3LensFlares, tag + " lens flares");
+        assertEq(0, s.ue3AllowRadialBlur, tag + " radial blur");
+        assertEq(0, s.ue3AllowSubsurfaceScattering, tag + " sss");
+        assertEq(0, s.ue3DynamicLights, tag + " dynamic lights");
+        assertEq(0, s.ue3LightEnvironmentShadows, tag + " light env shadows");
+        assertEq(0, s.ue3ShSecondaryLighting, tag + " sh secondary lighting");
+        assertEq(0, s.ue3StaticDecals, tag + " static decals");
+        assertEq(0, s.ue3DynamicDecals, tag + " dynamic decals");
+        assertEq(0, s.ue3UnbatchedDecals, tag + " unbatched decals");
+        assertEq(0, s.ue3ForegroundShadowsOnWorld, tag + " foreground shadows");
+        assertEq(0, s.ue3HardwareShadowFiltering, tag + " hardware shadow filtering");
+        assertEq(0, s.ue3WholeSceneDominantShadows, tag + " whole scene shadows");
+        assertEq(0, s.ue3HighPrecisionGBuffers, tag + " high precision gbuffers");
+        assertEq(0, s.ue3TextureQuality, tag + " texture quality");
+        assertEq(0, s.ue3ViewDistance, tag + " view distance");
+        assertEq(1, s.ue3MaxAnisotropy, tag + " max anisotropy");
+        assertEq(1, s.ue3ShadowCascades, tag + " shadow cascades");
+        assertEq(512, s.ue3MaxShadowResolution, tag + " max shadow resolution");
+        assertEq(50, s.ue3ShadowDistanceMultiplier, tag + " shadow distance multiplier");
+        assertEq(0, s.ue3NumberOfDecals, tag + " number of decals");
+        assertEq(20, s.ue3DecalCullDistanceScale, tag + " decal cull scale");
+        assertEq(2, s.ue3SkeletalMeshLodBias, tag + " skeletal mesh lod bias");
+    }
+
+    private static void testUe3PerEffectKeysResetAndRoundTrip(File tmpRoot) throws Exception {
+        ConfigStore extendedDefaults = new ConfigStore();
+        assertUe3BalancedProfile(extendedDefaults, "field defaults");
+        extendedDefaults.applyPreset("balanced");
+        assertUe3BalancedProfile(extendedDefaults, "balanced");
+        // Compatibility must also clear the legacy aggregate fallback, even
+        // when the loaded config had it set.
+        extendedDefaults.ue3PostProcessing = 0;
+        extendedDefaults.applyPreset("compatibility");
+        assertUe3CompatibilityProfile(extendedDefaults, "compatibility");
+        extendedDefaults.applyPreset("performance");
+        assertUe3PerformanceProfile(extendedDefaults, "performance");
+
+        File home = new File(tmpRoot, "ue3-extended");
+        ConfigStore s = new ConfigStore();
+        s.ue3DrawDistanceScale = 65;
+        s.ue3DetailMode = 2;
+        s.ue3DynamicShadows = 1;
+        s.ue3PostProcessing = -1;
+        s.ue3ParticleLodBias = 2;
+        s.ue3MotionBlur = 0;
+        s.ue3DepthOfField = 1;
+        s.ue3AmbientOcclusion = 0;
+        s.ue3Bloom = 1;
+        s.ue3AllowLightShafts = 0;
+        s.ue3Distortion = 1;
+        s.ue3FogVolumes = 0;
+        s.ue3FilteredDistortion = 1;
+        s.ue3LensFlares = 0;
+        s.ue3AllowRadialBlur = 1;
+        s.ue3AllowSubsurfaceScattering = 0;
+        s.ue3DynamicLights = 1;
+        s.ue3LightEnvironmentShadows = 0;
+        s.ue3ShSecondaryLighting = 1;
+        s.ue3StaticDecals = 1;
+        s.ue3DynamicDecals = 0;
+        s.ue3UnbatchedDecals = 1;
+        s.ue3ForegroundShadowsOnWorld = 0;
+        s.ue3HardwareShadowFiltering = 1;
+        s.ue3WholeSceneDominantShadows = 0;
+        s.ue3HighPrecisionGBuffers = 1;
+        s.ue3TextureQuality = 2;
+        s.ue3ViewDistance = 3;
+        s.ue3MaxAnisotropy = 16;
+        s.ue3ShadowCascades = 4;
+        s.ue3MaxShadowResolution = 2048;
+        s.ue3ShadowDistanceMultiplier = 150;
+        s.ue3NumberOfDecals = 2;
+        s.ue3DecalCullDistanceScale = 80;
+        s.ue3SkeletalMeshLodBias = -2;
+        s.save(home);
+
+        String content = Files.readString(new File(home, ConfigStore.FILE_NAME).toPath(),
+                StandardCharsets.UTF_8);
+        assertTrue(content.contains(ConfigStore.KEY_UE3_MOTION_BLUR + " = 0"),
+                "motion blur saved");
+        assertTrue(content.contains(ConfigStore.KEY_UE3_SKELETAL_MESH_LOD_BIAS + " = -2"),
+                "skeletal lod bias saved");
+        assertTrue(content.contains(ConfigStore.KEY_UE3_SHADOW_DISTANCE_MULTIPLIER + " = 150"),
+                "shadow distance multiplier saved");
+        assertTrue(content.contains(ConfigStore.KEY_UE3_DECAL_CULL_DISTANCE_SCALE + " = 80"),
+                "decal cull scale saved");
+
+        ConfigStore r = ConfigStore.load(home);
+        assertEq(65, r.ue3DrawDistanceScale, "reloaded draw distance");
+        assertEq(2, r.ue3DetailMode, "reloaded detail mode");
+        assertEq(1, r.ue3DynamicShadows, "reloaded dynamic shadows");
+        assertEq(-1, r.ue3PostProcessing, "reloaded legacy post processing");
+        assertEq(2, r.ue3ParticleLodBias, "reloaded particle lod");
+        assertEq(0, r.ue3MotionBlur, "reloaded motion blur");
+        assertEq(1, r.ue3DepthOfField, "reloaded dof");
+        assertEq(0, r.ue3AmbientOcclusion, "reloaded ao");
+        assertEq(1, r.ue3Bloom, "reloaded bloom");
+        assertEq(0, r.ue3AllowLightShafts, "reloaded light shafts");
+        assertEq(1, r.ue3Distortion, "reloaded distortion");
+        assertEq(0, r.ue3FogVolumes, "reloaded fog volumes");
+        assertEq(1, r.ue3FilteredDistortion, "reloaded filtered distortion");
+        assertEq(0, r.ue3LensFlares, "reloaded lens flares");
+        assertEq(1, r.ue3AllowRadialBlur, "reloaded radial blur");
+        assertEq(0, r.ue3AllowSubsurfaceScattering, "reloaded sss");
+        assertEq(1, r.ue3DynamicLights, "reloaded dynamic lights");
+        assertEq(0, r.ue3LightEnvironmentShadows, "reloaded light env shadows");
+        assertEq(1, r.ue3ShSecondaryLighting, "reloaded sh secondary lighting");
+        assertEq(1, r.ue3StaticDecals, "reloaded static decals");
+        assertEq(0, r.ue3DynamicDecals, "reloaded dynamic decals");
+        assertEq(1, r.ue3UnbatchedDecals, "reloaded unbatched decals");
+        assertEq(0, r.ue3ForegroundShadowsOnWorld, "reloaded foreground shadows");
+        assertEq(1, r.ue3HardwareShadowFiltering, "reloaded hardware shadow filtering");
+        assertEq(0, r.ue3WholeSceneDominantShadows, "reloaded whole scene shadows");
+        assertEq(1, r.ue3HighPrecisionGBuffers, "reloaded high precision gbuffers");
+        assertEq(2, r.ue3TextureQuality, "reloaded texture quality");
+        assertEq(3, r.ue3ViewDistance, "reloaded view distance");
+        assertEq(16, r.ue3MaxAnisotropy, "reloaded max anisotropy");
+        assertEq(4, r.ue3ShadowCascades, "reloaded shadow cascades");
+        assertEq(2048, r.ue3MaxShadowResolution, "reloaded max shadow resolution");
+        assertEq(150, r.ue3ShadowDistanceMultiplier, "reloaded shadow distance multiplier");
+        assertEq(2, r.ue3NumberOfDecals, "reloaded number of decals");
+        assertEq(80, r.ue3DecalCullDistanceScale, "reloaded decal cull scale");
+        assertEq(-2, r.ue3SkeletalMeshLodBias, "reloaded skeletal mesh lod bias");
+
+        r.resetUe3Defaults();
+        assertEq(0, r.ue3DrawDistanceScale, "reset draw distance sentinel");
+        assertEq(-1, r.ue3DetailMode, "reset detail mode sentinel");
+        assertEq(-1, r.ue3DynamicShadows, "reset dynamic shadows sentinel");
+        assertEq(-1, r.ue3ParticleLodBias, "reset particle lod sentinel");
+        assertUe3ExtendedDefaults(r, "reset");
+        r.save(home);
+        ConfigStore rr = ConfigStore.load(home);
+        assertUe3ExtendedDefaults(rr, "reloaded reset");
+        assertEq(0, rr.ue3DrawDistanceScale, "reloaded reset draw distance");
+        assertEq(-1, rr.ue3DetailMode, "reloaded reset detail mode");
+
+        // Legacy aggregate key still parses for old TOMLs.
+        Files.writeString(new File(home, ConfigStore.FILE_NAME).toPath(),
+                "bl_ue3_post_processing = 0\n", StandardCharsets.UTF_8);
+        ConfigStore legacy = ConfigStore.load(home);
+        assertEq(0, legacy.ue3PostProcessing, "legacy aggregate key parsed");
     }
 
     private static void testSaveCreatesHomeDir(File tmpRoot) throws Exception {

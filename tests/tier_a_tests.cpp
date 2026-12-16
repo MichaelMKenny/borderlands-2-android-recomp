@@ -3854,6 +3854,29 @@ void TestUe3SystemSettingsOverrides() {
   CHECK_EQ(ue3::kParticleLodBiasAddress, 0x83A1F1A0u);
   CHECK_EQ(ue3::kFoliageDrawRadiusMultiplierAddress, 0x83A1F4A8u);
   CHECK_EQ(ue3::kDynamicShadowsAddress, 0x83A1F4E0u);
+  CHECK_EQ(ue3::kStaticDecalsAddress, 0x83A1F144u);
+  CHECK_EQ(ue3::kDynamicDecalsAddress, 0x83A1F148u);
+  CHECK_EQ(ue3::kUnbatchedDecalsAddress, 0x83A1F14Cu);
+  CHECK_EQ(ue3::kDecalCullDistanceScaleAddress, 0x83A1F150u);
+  CHECK_EQ(ue3::kDynamicLightsAddress, 0x83A1F154u);
+  CHECK_EQ(ue3::kShSecondaryLightingAddress, 0x83A1F15Cu);
+  CHECK_EQ(ue3::kFilteredDistortionAddress, 0x83A1F180u);
+  CHECK_EQ(ue3::kLensFlaresAddress, 0x83A1F18Cu);
+  CHECK_EQ(ue3::kSkeletalMeshLodBiasAddress, 0x83A1F19Cu);
+  CHECK_EQ(ue3::kAllowRadialBlurAddress, 0x83A1F1ACu);
+  CHECK_EQ(ue3::kAllowSubsurfaceScatteringAddress, 0x83A1F1B0u);
+  CHECK_EQ(ue3::kHighPrecisionGBuffersAddress, 0x83A1F1BCu);
+  CHECK_EQ(ue3::kViewDistanceAddress, 0x83A1F1D0u);
+  CHECK_EQ(ue3::kNumberOfDecalsAddress, 0x83A1F1E8u);
+  CHECK_EQ(ue3::kMaxAnisotropyAddress, 0x83A1F4A0u);
+  CHECK_EQ(ue3::kTextureQualityAddress, 0x83A1F4ACu);
+  CHECK_EQ(ue3::kMaxShadowResolutionAddress, 0x83A1F4F4u);
+  CHECK_EQ(ue3::kHardwareShadowFilteringAddress, 0x83A1F508u);
+  CHECK_EQ(ue3::kForegroundShadowsOnWorldAddress, 0x83A1F50Cu);
+  CHECK_EQ(ue3::kWholeSceneDominantShadowsAddress, 0x83A1F514u);
+  CHECK_EQ(ue3::kShadowDistanceMultiplierAddress, 0x83A1F55Cu);
+  CHECK_EQ(ue3::kShadowCascadesAddress, 0x83A1F560u);
+  CHECK_EQ(ue3::kLightEnvironmentShadowsAddress, 0x83A1F4E4u);
   CHECK_EQ(ue3::kMotionBlurOffset, 52u);
   CHECK_EQ(ue3::kDepthOfFieldOffset, 60u);
   CHECK_EQ(ue3::kAmbientOcclusionOffset, 64u);
@@ -3881,6 +3904,36 @@ void TestUe3SystemSettingsOverrides() {
     CHECK_EQ(defaults.dynamic_shadows, -1);
     CHECK_EQ(defaults.post_processing, -1);
     CHECK_EQ(defaults.particle_lod_bias, -1);
+    CHECK_EQ(defaults.motion_blur, -1);
+    CHECK_EQ(defaults.depth_of_field, -1);
+    CHECK_EQ(defaults.ambient_occlusion, -1);
+    CHECK_EQ(defaults.bloom, -1);
+    CHECK_EQ(defaults.allow_light_shafts, -1);
+    CHECK_EQ(defaults.distortion, -1);
+    CHECK_EQ(defaults.fog_volumes, -1);
+    CHECK_EQ(defaults.filtered_distortion, -1);
+    CHECK_EQ(defaults.lens_flares, -1);
+    CHECK_EQ(defaults.allow_radial_blur, -1);
+    CHECK_EQ(defaults.allow_subsurface_scattering, -1);
+    CHECK_EQ(defaults.dynamic_lights, -1);
+    CHECK_EQ(defaults.light_environment_shadows, -1);
+    CHECK_EQ(defaults.sh_secondary_lighting, -1);
+    CHECK_EQ(defaults.static_decals, -1);
+    CHECK_EQ(defaults.dynamic_decals, -1);
+    CHECK_EQ(defaults.unbatched_decals, -1);
+    CHECK_EQ(defaults.foreground_shadows_on_world, -1);
+    CHECK_EQ(defaults.hardware_shadow_filtering, -1);
+    CHECK_EQ(defaults.whole_scene_dominant_shadows, -1);
+    CHECK_EQ(defaults.high_precision_gbuffers, -1);
+    CHECK_EQ(defaults.texture_quality, -1);
+    CHECK_EQ(defaults.view_distance, -1);
+    CHECK_EQ(defaults.max_anisotropy, -1);
+    CHECK_EQ(defaults.shadow_cascades, -1);
+    CHECK_EQ(defaults.max_shadow_resolution, -1);
+    CHECK_EQ(defaults.shadow_distance_multiplier_percent, 0);
+    CHECK_EQ(defaults.number_of_decals, -1);
+    CHECK_EQ(defaults.decal_cull_distance_scale_percent, 0);
+    CHECK_EQ(defaults.skeletal_mesh_lod_bias, -99);
     const auto plan = ue3::PlanOverrides(defaults);
     CHECK(plan.empty());
     CHECK_EQ(plan.size, 0u);
@@ -3965,6 +4018,212 @@ void TestUe3SystemSettingsOverrides() {
     }
   }
 
+  // Per-effect post-processing CVARs: each writes only its own verified
+  // field, normalizes nonzero to UBOOL 1, and leaves -1 at the fallback.
+  struct PostEffectCase {
+    int32_t ue3::SettingsValues::*field;
+    uint32_t address;
+    const char* name;
+  };
+  const PostEffectCase kPostEffects[] = {
+      {&ue3::SettingsValues::motion_blur, ue3::kMotionBlurAddress, "MotionBlur"},
+      {&ue3::SettingsValues::depth_of_field, ue3::kDepthOfFieldAddress, "DepthOfField"},
+      {&ue3::SettingsValues::ambient_occlusion, ue3::kAmbientOcclusionAddress,
+       "AmbientOcclusion"},
+      {&ue3::SettingsValues::bloom, ue3::kBloomAddress, "Bloom"},
+      {&ue3::SettingsValues::allow_light_shafts, ue3::kAllowLightShaftsAddress,
+       "bAllowLightShafts"},
+      {&ue3::SettingsValues::distortion, ue3::kDistortionAddress, "Distortion"},
+      {&ue3::SettingsValues::fog_volumes, ue3::kFogVolumesAddress, "FogVolumes"},
+  };
+  for (const PostEffectCase& effect : kPostEffects) {
+    ue3::SettingsValues values;
+    values.*(effect.field) = 0;
+    const auto off = ue3::PlanOverrides(values);
+    CHECK_EQ(off.size, 1u);
+    find_value(off, effect.address, 0u);
+
+    values.*(effect.field) = 1;
+    const auto on = ue3::PlanOverrides(values);
+    CHECK_EQ(on.size, 1u);
+    find_value(on, effect.address, 1u);
+
+    values.*(effect.field) = 7;
+    const auto normalized = ue3::PlanOverrides(values);
+    CHECK_EQ(normalized.size, 1u);
+    find_value(normalized, effect.address, 1u);
+
+    values.*(effect.field) = -1;
+    CHECK(ue3::PlanOverrides(values).empty());
+  }
+
+  // Per-effect values override the legacy aggregate fallback field by field;
+  // fields still at -1 inherit the aggregate value.
+  {
+    ue3::SettingsValues values;
+    values.post_processing = 0;
+    values.bloom = 1;
+    const auto plan = ue3::PlanOverrides(values);
+    CHECK_EQ(plan.size, 7u);
+    find_value(plan, ue3::kMotionBlurAddress, 0u);
+    find_value(plan, ue3::kDepthOfFieldAddress, 0u);
+    find_value(plan, ue3::kAmbientOcclusionAddress, 0u);
+    find_value(plan, ue3::kBloomAddress, 1u);
+    find_value(plan, ue3::kAllowLightShaftsAddress, 0u);
+    find_value(plan, ue3::kDistortionAddress, 0u);
+    find_value(plan, ue3::kFogVolumesAddress, 0u);
+
+    values.post_processing = 1;
+    values.distortion = 0;
+    const auto mixed = ue3::PlanOverrides(values);
+    CHECK_EQ(mixed.size, 7u);
+    find_value(mixed, ue3::kBloomAddress, 1u);
+    find_value(mixed, ue3::kDistortionAddress, 0u);
+    find_value(mixed, ue3::kFogVolumesAddress, 1u);
+
+    // With no aggregate fallback, only explicitly set per-effect fields write.
+    ue3::SettingsValues sparse;
+    sparse.motion_blur = 0;
+    sparse.fog_volumes = 7;
+    const auto sparse_plan = ue3::PlanOverrides(sparse);
+    CHECK_EQ(sparse_plan.size, 2u);
+    find_value(sparse_plan, ue3::kMotionBlurAddress, 0u);
+    find_value(sparse_plan, ue3::kFogVolumesAddress, 1u);
+    CHECK(!ue3::FindWrite(sparse_plan, ue3::kBloomAddress).has_value());
+  }
+
+  // Additional verified per-effect booleans (independent of the legacy
+  // post_processing fallback).
+  struct ExtraBoolCase {
+    int32_t ue3::SettingsValues::*field;
+    uint32_t address;
+  };
+  const ExtraBoolCase kExtraBools[] = {
+      {&ue3::SettingsValues::filtered_distortion, ue3::kFilteredDistortionAddress},
+      {&ue3::SettingsValues::lens_flares, ue3::kLensFlaresAddress},
+      {&ue3::SettingsValues::allow_radial_blur, ue3::kAllowRadialBlurAddress},
+      {&ue3::SettingsValues::allow_subsurface_scattering,
+       ue3::kAllowSubsurfaceScatteringAddress},
+      {&ue3::SettingsValues::dynamic_lights, ue3::kDynamicLightsAddress},
+      {&ue3::SettingsValues::light_environment_shadows,
+       ue3::kLightEnvironmentShadowsAddress},
+      {&ue3::SettingsValues::sh_secondary_lighting, ue3::kShSecondaryLightingAddress},
+      {&ue3::SettingsValues::static_decals, ue3::kStaticDecalsAddress},
+      {&ue3::SettingsValues::dynamic_decals, ue3::kDynamicDecalsAddress},
+      {&ue3::SettingsValues::unbatched_decals, ue3::kUnbatchedDecalsAddress},
+      {&ue3::SettingsValues::foreground_shadows_on_world,
+       ue3::kForegroundShadowsOnWorldAddress},
+      {&ue3::SettingsValues::hardware_shadow_filtering,
+       ue3::kHardwareShadowFilteringAddress},
+      {&ue3::SettingsValues::whole_scene_dominant_shadows,
+       ue3::kWholeSceneDominantShadowsAddress},
+      {&ue3::SettingsValues::high_precision_gbuffers,
+       ue3::kHighPrecisionGBuffersAddress},
+  };
+  for (const ExtraBoolCase& effect : kExtraBools) {
+    ue3::SettingsValues values;
+    values.*(effect.field) = 0;
+    const auto off = ue3::PlanOverrides(values);
+    CHECK_EQ(off.size, 1u);
+    find_value(off, effect.address, 0u);
+
+    values.*(effect.field) = 1;
+    const auto on = ue3::PlanOverrides(values);
+    CHECK_EQ(on.size, 1u);
+    find_value(on, effect.address, 1u);
+
+    values.*(effect.field) = 7;
+    const auto normalized = ue3::PlanOverrides(values);
+    CHECK_EQ(normalized.size, 1u);
+    find_value(normalized, effect.address, 1u);
+
+    values.*(effect.field) = -1;
+    CHECK(ue3::PlanOverrides(values).empty());
+  }
+
+  // Verified quality stops: clamped integers and percentage-scaled floats.
+  {
+    ue3::SettingsValues values;
+    values.texture_quality = 0;
+    find_value(ue3::PlanOverrides(values), ue3::kTextureQualityAddress, 0u);
+    values.texture_quality = 99;
+    find_value(ue3::PlanOverrides(values), ue3::kTextureQualityAddress, 2u);
+
+    values = {};
+    values.view_distance = 0;
+    find_value(ue3::PlanOverrides(values), ue3::kViewDistanceAddress, 0u);
+    values.view_distance = 3;
+    find_value(ue3::PlanOverrides(values), ue3::kViewDistanceAddress, 3u);
+    values.view_distance = 99;
+    find_value(ue3::PlanOverrides(values), ue3::kViewDistanceAddress, 3u);
+
+    values = {};
+    values.max_anisotropy = 1;
+    find_value(ue3::PlanOverrides(values), ue3::kMaxAnisotropyAddress, 1u);
+    values.max_anisotropy = 99;
+    find_value(ue3::PlanOverrides(values), ue3::kMaxAnisotropyAddress, 16u);
+    values.max_anisotropy = 0;  // non-sentinel, clamps to 1
+    find_value(ue3::PlanOverrides(values), ue3::kMaxAnisotropyAddress, 1u);
+
+    values = {};
+    values.shadow_cascades = 1;
+    find_value(ue3::PlanOverrides(values), ue3::kShadowCascadesAddress, 1u);
+    values.shadow_cascades = 4;
+    find_value(ue3::PlanOverrides(values), ue3::kShadowCascadesAddress, 4u);
+    values.shadow_cascades = 99;
+    find_value(ue3::PlanOverrides(values), ue3::kShadowCascadesAddress, 4u);
+
+    values = {};
+    values.max_shadow_resolution = 128;
+    find_value(ue3::PlanOverrides(values), ue3::kMaxShadowResolutionAddress, 128u);
+    values.max_shadow_resolution = 1024;
+    find_value(ue3::PlanOverrides(values), ue3::kMaxShadowResolutionAddress, 1024u);
+    values.max_shadow_resolution = 9999;
+    find_value(ue3::PlanOverrides(values), ue3::kMaxShadowResolutionAddress, 4096u);
+
+    values = {};
+    values.number_of_decals = 0;
+    find_value(ue3::PlanOverrides(values), ue3::kNumberOfDecalsAddress, 0u);
+    values.number_of_decals = 2;
+    find_value(ue3::PlanOverrides(values), ue3::kNumberOfDecalsAddress, 2u);
+    values.number_of_decals = 99;
+    find_value(ue3::PlanOverrides(values), ue3::kNumberOfDecalsAddress, 2u);
+
+    values = {};
+    values.shadow_distance_multiplier_percent = 150;
+    find_value(ue3::PlanOverrides(values), ue3::kShadowDistanceMultiplierAddress,
+               ue3::FloatBits(1.50f));
+    values.shadow_distance_multiplier_percent = 5;
+    find_value(ue3::PlanOverrides(values), ue3::kShadowDistanceMultiplierAddress,
+               ue3::FloatBits(0.10f));
+    values.shadow_distance_multiplier_percent = 900;
+    find_value(ue3::PlanOverrides(values), ue3::kShadowDistanceMultiplierAddress,
+               ue3::FloatBits(4.00f));
+    values.shadow_distance_multiplier_percent = 0;  // sentinel
+    CHECK(ue3::PlanOverrides(values).empty());
+
+    values = {};
+    values.decal_cull_distance_scale_percent = 60;
+    find_value(ue3::PlanOverrides(values), ue3::kDecalCullDistanceScaleAddress,
+               ue3::FloatBits(0.60f));
+    values.decal_cull_distance_scale_percent = 900;
+    find_value(ue3::PlanOverrides(values), ue3::kDecalCullDistanceScaleAddress,
+               ue3::FloatBits(4.00f));
+    values.decal_cull_distance_scale_percent = 0;  // sentinel
+    CHECK(ue3::PlanOverrides(values).empty());
+
+    values = {};
+    values.skeletal_mesh_lod_bias = -2;
+    find_value(ue3::PlanOverrides(values), ue3::kSkeletalMeshLodBiasAddress,
+               0xFFFFFFFEu);
+    values.skeletal_mesh_lod_bias = 2;
+    find_value(ue3::PlanOverrides(values), ue3::kSkeletalMeshLodBiasAddress, 2u);
+    values.skeletal_mesh_lod_bias = 99;
+    find_value(ue3::PlanOverrides(values), ue3::kSkeletalMeshLodBiasAddress, 2u);
+    values.skeletal_mesh_lod_bias = -99;  // sentinel
+    CHECK(ue3::PlanOverrides(values).empty());
+  }
+
   // ParticleLODBias: 0=High, 1=Medium, 2=Low all write; -1 writes nothing;
   // out-of-range values clamp to 0..2.
   find_value(ue3::PlanOverrides(0, -1, -1, -1, 0), 0x83A1F1A0u, 0u);  // High
@@ -3992,7 +4251,7 @@ void TestUe3SystemSettingsOverrides() {
   {
     const auto plan = ue3::PlanOverrides(80, 2, 0, 0, 2);
     CHECK_EQ(plan.size, 12u);
-    CHECK_EQ(plan.writes.size(), 12u);
+    CHECK_EQ(plan.writes.size(), 40u);
     find_value(plan, 0x83A1F130u, 2u);
     find_value(plan, 0x83A1F134u, ue3::FloatBits(0.80f));
     find_value(plan, 0x83A1F164u, 0u);  // MotionBlur
@@ -4019,6 +4278,84 @@ void TestUe3SystemSettingsOverrides() {
     find_value(no_foliage, 0x83A1F190u, 1u);
     find_value(no_foliage, 0x83A1F1A0u, 1u);
     CHECK(!ue3::FindWrite(no_foliage, 0x83A1F4A8u).has_value());
+
+    // Combined plan using per-effect values instead of the aggregate fallback
+    // stays in ascending address order with 12 writes.
+    ue3::SettingsValues per_effect;
+    per_effect.draw_distance_percent = 80;
+    per_effect.detail_mode = 2;
+    per_effect.dynamic_shadows = 0;
+    per_effect.particle_lod_bias = 2;
+    per_effect.motion_blur = 1;
+    per_effect.depth_of_field = 1;
+    per_effect.ambient_occlusion = 1;
+    per_effect.bloom = 0;
+    per_effect.allow_light_shafts = 1;
+    per_effect.distortion = 0;
+    per_effect.fog_volumes = 1;
+    const auto per_effect_plan = ue3::PlanOverrides(per_effect);
+    CHECK_EQ(per_effect_plan.size, 12u);
+    find_value(per_effect_plan, 0x83A1F164u, 1u);
+    find_value(per_effect_plan, 0x83A1F174u, 0u);
+    find_value(per_effect_plan, 0x83A1F17Cu, 0u);
+    find_value(per_effect_plan, 0x83A1F190u, 1u);
+    for (std::size_t i = 1; i < per_effect_plan.size; ++i) {
+      CHECK(per_effect_plan[i - 1].address < per_effect_plan[i].address);
+    }
+  }
+
+  // Full 35-write plan covering every exposed verified override, in ascending order.
+  {
+    ue3::SettingsValues values;
+    values.draw_distance_percent = 80;
+    values.detail_mode = 2;
+    values.dynamic_shadows = 0;
+    values.particle_lod_bias = 2;
+    values.motion_blur = 1;
+    values.depth_of_field = 1;
+    values.ambient_occlusion = 1;
+    values.bloom = 0;
+    values.allow_light_shafts = 1;
+    values.distortion = 0;
+    values.fog_volumes = 1;
+    values.filtered_distortion = 0;
+    values.lens_flares = 1;
+    values.allow_radial_blur = 0;
+    values.allow_subsurface_scattering = 1;
+    values.dynamic_lights = 1;
+    values.light_environment_shadows = 0;
+    values.sh_secondary_lighting = 1;
+    values.static_decals = 1;
+    values.dynamic_decals = 0;
+    values.unbatched_decals = 1;
+    values.foreground_shadows_on_world = 0;
+    values.hardware_shadow_filtering = 1;
+    values.whole_scene_dominant_shadows = 0;
+    values.high_precision_gbuffers = 1;
+    values.texture_quality = 2;
+    values.view_distance = 3;
+    values.max_anisotropy = 16;
+    values.shadow_cascades = 4;
+    values.max_shadow_resolution = 2048;
+    values.shadow_distance_multiplier_percent = 150;
+    values.number_of_decals = 2;
+    values.decal_cull_distance_scale_percent = 80;
+    values.skeletal_mesh_lod_bias = -1;
+    const auto full = ue3::PlanOverrides(values);
+    CHECK_EQ(full.size, 35u);
+    for (std::size_t i = 1; i < full.size; ++i) {
+      CHECK(full[i - 1].address < full[i].address);
+    }
+    find_value(full, ue3::kStaticDecalsAddress, 1u);
+    find_value(full, ue3::kDecalCullDistanceScaleAddress,
+               ue3::FloatBits(0.80f));
+    find_value(full, ue3::kFilteredDistortionAddress, 0u);
+    find_value(full, ue3::kSkeletalMeshLodBiasAddress, 0xFFFFFFFFu);
+    find_value(full, ue3::kMaxAnisotropyAddress, 16u);
+    find_value(full, ue3::kTextureQualityAddress, 2u);
+    find_value(full, ue3::kShadowDistanceMultiplierAddress,
+               ue3::FloatBits(1.50f));
+    find_value(full, ue3::kShadowCascadesAddress, 4u);
   }
 }
 
