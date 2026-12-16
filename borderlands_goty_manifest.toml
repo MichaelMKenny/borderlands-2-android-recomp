@@ -3022,6 +3022,17 @@ name = "sub_82C05C68"
 [entrypoint.functions.0x823AC800]
 name = "sub_823AC800"
 
+# 2026-12-16 borderlands_221 crash MISSING_FUNC closure (call-site-bounded vtable 0x821FD4B0..0x821FD620 92 slots, unreg slots 80/89; 0x82190630..0x8219064C 7-slot table seed-only slot 6; 0 tail targets)
+[entrypoint.functions.0x827EE9D8]
+name = "sub_827EE9D8"
+
+[entrypoint.functions.0x82AA14B0]
+name = "sub_82AA14B0"
+
+[entrypoint.functions.0x82AC0BD8]
+name = "sub_82AC0BD8"
+
+
 # 2026-12-15 borderlands_214 crash MISSING_FUNC closure (call-site-bounded vtable tables 0x821EC058..0x821EC584 15 slots, 0x8223A758..0x8223ACA4 9 slots, 0x822414A0..0x822416D8 4 slots, 0x822836A8..0x82283D7C 14 slots; 0x82D7A560 seed-only across wide 249-653-slot runs; 0 tail targets)
 [entrypoint.functions.0x82A6FBF0]
 name = "sub_82A6FBF0"
