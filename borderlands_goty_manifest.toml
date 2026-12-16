@@ -3022,6 +3022,38 @@ name = "sub_82C05C68"
 [entrypoint.functions.0x823AC800]
 name = "sub_823AC800"
 
+# 2026-12-16 TC_Zed cutscene hang: MISSING_FUNC 0x82792CF8 lr=0x82792AB0 and 0x82795DD0 lr=0x8278E33C; adjacent unregistered .rdata vtable slots (0 tail targets)
+[entrypoint.functions.0x82792CF8]
+name = "sub_82792CF8"
+
+[entrypoint.functions.0x827957A0]
+name = "sub_827957A0"
+
+[entrypoint.functions.0x82795DD0]
+name = "sub_82795DD0"
+
+[entrypoint.functions.0x8279A828]
+name = "sub_8279A828"
+
+[entrypoint.functions.0x8279A880]
+name = "sub_8279A880"
+
+[entrypoint.functions.0x8279CD00]
+name = "sub_8279CD00"
+
+[entrypoint.functions.0x8279F7D8]
+name = "sub_8279F7D8"
+
+[entrypoint.functions.0x82E34EC8]
+name = "sub_82E34EC8"
+
+[entrypoint.functions.0x82E34EF8]
+name = "sub_82E34EF8"
+
+[entrypoint.functions.0x82E34F20]
+name = "sub_82E34F20"
+
+
 # 2026-12-16 borderlands_223 lag MISSING_FUNC closure (call-site-bounded tables 0x820F1340..0x820F1634 5 slots, 0x821D4010..0x821D431C 2 slots, 0x821D4320..0x821D4630 4 slots, 0x821D4AD0..0x821D4DDC 2 slots, 0x821D4DE0..0x821D50EC 2 slots, 0x82181488..0x82181650 1 slot, 0x82186680..0x82186840 1 slot; 0 tail targets)
 [entrypoint.functions.0x824681D0]
 name = "sub_824681D0"
