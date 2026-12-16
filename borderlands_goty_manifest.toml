@@ -3022,6 +3022,47 @@ name = "sub_82C05C68"
 [entrypoint.functions.0x823AC800]
 name = "sub_823AC800"
 
+# 2026-12-16 borderlands_223 lag MISSING_FUNC closure (call-site-bounded tables 0x820F1340..0x820F1634 5 slots, 0x821D4010..0x821D431C 2 slots, 0x821D4320..0x821D4630 4 slots, 0x821D4AD0..0x821D4DDC 2 slots, 0x821D4DE0..0x821D50EC 2 slots, 0x82181488..0x82181650 1 slot, 0x82186680..0x82186840 1 slot; 0 tail targets)
+[entrypoint.functions.0x824681D0]
+name = "sub_824681D0"
+
+[entrypoint.functions.0x82468D18]
+name = "sub_82468D18"
+
+[entrypoint.functions.0x82468E08]
+name = "sub_82468E08"
+
+[entrypoint.functions.0x8246A000]
+name = "sub_8246A000"
+
+[entrypoint.functions.0x824878E0]
+name = "sub_824878E0"
+
+[entrypoint.functions.0x8279D348]
+name = "sub_8279D348"
+
+[entrypoint.functions.0x827AA438]
+name = "sub_827AA438"
+
+[entrypoint.functions.0x82A11338]
+name = "sub_82A11338"
+
+[entrypoint.functions.0x82A11448]
+name = "sub_82A11448"
+
+[entrypoint.functions.0x82A125F8]
+name = "sub_82A125F8"
+
+[entrypoint.functions.0x82A12710]
+name = "sub_82A12710"
+
+[entrypoint.functions.0x82A12828]
+name = "sub_82A12828"
+
+[entrypoint.functions.0x82A12928]
+name = "sub_82A12928"
+
+
 # 2026-12-16 borderlands_221 crash MISSING_FUNC closure (call-site-bounded vtable 0x821FD4B0..0x821FD620 92 slots, unreg slots 80/89; 0x82190630..0x8219064C 7-slot table seed-only slot 6; 0 tail targets)
 [entrypoint.functions.0x827EE9D8]
 name = "sub_827EE9D8"
