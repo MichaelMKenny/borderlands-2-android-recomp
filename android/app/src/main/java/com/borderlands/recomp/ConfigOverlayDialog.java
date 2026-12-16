@@ -109,6 +109,9 @@ public final class ConfigOverlayDialog {
     private static final String[] RENDER_SCALE_LABELS =
             {"100% (native)", "75%", "50% (fastest, blurry)"};
     private static final int[] RENDER_SCALE_VALUES = {100, 75, 50};
+    private static final String[] PRESENT_SCALE_LABELS =
+            {"100% (full frame)", "75%", "50% (fastest, softest)"};
+    private static final int[] PRESENT_SCALE_VALUES = {100, 75, 50};
     private static final String[] PRESENT_EFFECT_VALUES = {
             ConfigStore.PRESENT_EFFECT_BILINEAR,
             ConfigStore.PRESENT_EFFECT_CAS,
@@ -212,6 +215,9 @@ public final class ConfigOverlayDialog {
         Spinner spPresentSharpness = makeSpinner(themed, presentSharpnessLabels,
                 indexOfDouble(presentSharpnessValues, currentPresentSharpness));
         Switch swPresentDither = makeSwitch(themed, "Output dithering", store.presentDither);
+        Spinner spPresentScale = makeSpinner(themed, PRESENT_SCALE_LABELS,
+                indexOfInt(PRESENT_SCALE_VALUES,
+                        ConfigStore.sanitizePresentScalePct(store.presentScalePct)));
         Spinner spReadback = makeSpinner(themed, READBACK_OPTIONS,
                 indexOf(READBACK_OPTIONS, store.readbackResolve));
         Spinner spPipeThreads = makeSpinner(themed, THREAD_LABELS,
@@ -255,6 +261,8 @@ public final class ConfigOverlayDialog {
                     ConfigStore.sanitizePresentFsrSharpness(
                             store.presentFsrSharpnessReduction)));
             swPresentDither.setChecked(store.presentDither);
+            spPresentScale.setSelection(indexOfInt(PRESENT_SCALE_VALUES,
+                    ConfigStore.sanitizePresentScalePct(store.presentScalePct)));
             spReadback.setSelection(indexOf(READBACK_OPTIONS, store.readbackResolve));
             spPipeThreads.setSelection(indexOfInt(THREAD_VALUES, store.pipelineThreads));
             spUe3DrawDistance.setSelection(
@@ -331,6 +339,14 @@ public final class ConfigOverlayDialog {
         });
         swPresentDither.setOnCheckedChangeListener(
                 (b, on) -> store.presentDither = on);
+        spPresentScale.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                store.presentScalePct = PRESENT_SCALE_VALUES[pos];
+            }
+            @Override
+            public void onNothingSelected(AdapterView<?> p) {}
+        });
         spReadback.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -409,6 +425,14 @@ public final class ConfigOverlayDialog {
                         + "softer image. 100% is native. Effects that read the scene (post-processing) "
                         + "may look smeared at lower scales.",
                 spRenderScale));
+        panel.addView(settingRow(activity, "Present scale (restart to apply)",
+                "Scales the final presented frame, not the 3D scene. Example: on a 3200x1440 "
+                        + "screen, 75% presents a 2400x1080 frame (3D still renders at the guest "
+                        + "1280x720 unless Render resolution/gpu_escala_render is lowered) and "
+                        + "Android stretches it to the screen; use Render resolution to cut 3D "
+                        + "work and Present scale to cut present/upscaler cost. Text and UI "
+                        + "look softer at lower scales; 100% is the full frame.",
+                spPresentScale));
         panel.addView(settingRow(activity, "Present upscaler (restart to apply)",
                 "Bilinear is stock. CAS and FSR 1 (EASU + RCAS) sharpen the final "
                         + "guest-output copy when it is scaled to your screen; restart the game "

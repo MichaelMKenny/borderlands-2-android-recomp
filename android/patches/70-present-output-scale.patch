@@ -1,0 +1,117 @@
+--- a/src/ui/presenter.cpp
++++ b/src/ui/presenter.cpp
+@@ -236,6 +236,15 @@
+                     "Allow overscan cutoff based on safe area settings")
+     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+ 
++REXCVAR_DEFINE_INT32(present_scale, 100, "UI/Presenter",
++                     "Android: scale of the final presented frame (100, 75 or 50 percent), not the 3D "
++                     "scene. 75 on a 3200x1440 screen presents 2400x1080 and the compositor stretches "
++                     "it to the screen; the 3D scene still renders at the guest size (1280x720) unless "
++                     "gpu_escala_render is lowered. Use gpu_escala_render to cut 3D work and "
++                     "present_scale to cut present/upscaler cost")
++    .range(0, 100)
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++
+ namespace {
+ using GuestOutputPaintConfig = rex::ui::Presenter::GuestOutputPaintConfig;
+ 
+--- a/src/ui/surface_android.cpp
++++ b/src/ui/surface_android.cpp
+@@ -1,7 +1,14 @@
++#include <rex/cvar.h>
++#include <rex/logging.h>
++#include <rex/ui/present_scale.h>
+ #include <rex/ui/surface_android.h>
+ 
+ #include <SDL3/SDL_video.h>
+ 
++#include <atomic>
++
++REXCVAR_DECLARE(int32_t, present_scale);
++
+ namespace rex::ui {
+ 
+ AndroidNativeWindowSurface::AndroidNativeWindowSurface(ANativeWindow* window,
+@@ -28,8 +35,25 @@
+     height_out = 0;
+     return false;
+   }
+-  width_out = static_cast<uint32_t>(width);
+-  height_out = static_cast<uint32_t>(height);
++  const int32_t requested_scale = REXCVAR_GET(present_scale);
++  const PresentScaleExtent extent = ComputePresentScaleExtent(
++      static_cast<uint32_t>(width), static_cast<uint32_t>(height), requested_scale);
++  if (extent.width != static_cast<uint32_t>(width) ||
++      extent.height != static_cast<uint32_t>(height)) {
++    const uint32_t scale_percent = SanitizePresentScalePercent(requested_scale);
++    const uint64_t extent_key =
++        (uint64_t(scale_percent) << 48) | (uint64_t(extent.width) << 24) | extent.height;
++    static std::atomic<uint64_t> logged_extent{0};
++    if (logged_extent.exchange(extent_key, std::memory_order_relaxed) != extent_key) {
++      REXLOG_INFO(
++          "AndroidNativeWindowSurface: present_scale={}% presents the final frame at "
++          "{}x{} instead of the {}x{} window (compositor stretches it; 3D render "
++          "resolution is unchanged)",
++          scale_percent, extent.width, extent.height, width, height);
++    }
++  }
++  width_out = extent.width;
++  height_out = extent.height;
+   return true;
+ }
+ 
+--- a/include/rex/ui/present_scale.h
++++ b/include/rex/ui/present_scale.h
+@@ -0,0 +1,51 @@
++#pragma once
++// rex-free extent scaling for present_scale (final presented frame only).
++//
++// The Android Vulkan WSI accepts a swapchain imageExtent smaller than the
++// window and scales the presented buffer to the window during composition.
++// This helper computes that reduced present target without touching the 3D
++// guest render size (gpu_escala_render) or the guest output (1280x720 on BL2).
++// 100% returns the input unchanged so default behavior is byte-for-byte the
++// same; 75% and 50% snap like the launcher's ConfigStore present-scale steps.
++
++#include <cstdint>
++
++namespace rex::ui {
++
++struct PresentScaleExtent {
++  uint32_t width = 0;
++  uint32_t height = 0;
++};
++
++// Mirrors ConfigStore.sanitizePresentScalePct: only 100 (native), 75 and 50
++// percent are reachable; other hand-edited values snap to the nearest offered
++// step, with invalid/low values falling back to native 100.
++inline uint32_t SanitizePresentScalePercent(int32_t percent) {
++  if (percent <= 62) {
++    return percent >= 37 ? 50u : 100u;
++  }
++  if (percent <= 87) {
++    return 75u;
++  }
++  return 100u;
++}
++
++// Scales the final presented frame (the swapchain/upscaler output) by the
++// sanitized percent, rounding each axis to nearest and keeping at least one
++// pixel. The compositor stretches the result back to the window; aspect ratio
++// and letterboxing inside the frame are preserved when both axes scale by the
++// same step.
++inline PresentScaleExtent ComputePresentScaleExtent(uint32_t width, uint32_t height,
++                                                     int32_t percent) {
++  const uint32_t scale_percent = SanitizePresentScalePercent(percent);
++  if (scale_percent >= 100 || !width || !height) {
++    return {width, height};
++  }
++  auto scale_axis = [scale_percent](uint32_t value) -> uint32_t {
++    const uint64_t scaled = (uint64_t(value) * scale_percent + 50) / 100;
++    return scaled ? uint32_t(scaled) : 1u;
++  };
++  return {scale_axis(width), scale_axis(height)};
++}
++
++}  // namespace rex::ui

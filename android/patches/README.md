@@ -737,6 +737,36 @@ diagnose with the swap-view counts in the app log rather than by toggling.
   cache-on default-on boot and gameplay-HUD gate PASS. See
   `docs/VALIDATION.md` (2026-12-10 Phase 2.6 entry).
 
+## 70 Presenter output scale (`present_scale`, default 100)
+
+- `70-present-output-scale.patch` — adds the rex-free
+  `include/rex/ui/present_scale.h` (`SanitizePresentScalePercent` /
+  `ComputePresentScaleExtent`) and the restart-to-apply CVAR
+  `present_scale` (`100` full frame, `75`/`50` percent; default `100`).
+  `AndroidNativeWindowSurface::GetSizeImpl` reports the scaled final frame
+  size, so the Android Vulkan swapchain, guest-output flow and FSR/CAS/dither
+  final pass target the smaller extent while the compositor stretches the
+  buffer to the window; the 3D scene still renders at the guest size
+  (`1280x720` at `gpu_escala_render=100`). At `100` the input size is returned
+  unchanged and no code path calls into scaling. Exposed in `ConfigStore`
+  (`present_scale`) / `ConfigOverlayDialog` with the concrete 3200x1440 → 75%
+  = 2400x1080 explanation and step sanitizer shared with `gpu_escala_render`.
+  Offline tests: `TestPresentScaleExtent` in `tests/tier_a_tests.cpp`
+  (`7354 passed, 0 failed`) and the Java `ConfigStoreTest` suite (all four
+  Java suites pass); `tools/check_patches.py` OK (71 patch files).
+  **Device 2026-12-16 (Odin3 `3961e6e`, 1920x1080, only attached device —
+  `30c1f958` 3200x1440 was not attached):** all nine `present_scale`
+  100/75/50 × bilinear/CAS+dither/FSR+dither arms reached verified MAIN MENU
+  with clean swapchain logs (`1920x1080`, `1440x810`, `960x540`) and zero
+  `FATAL`/`MISSING_FUNC`/`VK_ERROR_DEVICE_LOST`/`Unhandled guest` markers;
+  50% screenshots visibly softer while filling/aspecting the screen; three
+  representative gameplay-HUD harnesses (`100` bilinear, `75` FSR+dither,
+  `50` CAS+dither) all PASSed with the HUD readable and `hud_ready hp=10.0`.
+  Short 5 s menu perf baselines showed no gain at 1080p (p50 ~19.4–21.3 ms
+  across arms, 75% often slightly slower); all presets stay at `present_scale
+  = 100` pending a 1440p-class device screen. See `docs/VALIDATION.md`
+  (2026-12-16 present output scale entry).
+
 ## Known cosmetic differences
 
 A reconstruction from a fresh fetch plus all 41 patches differs from the

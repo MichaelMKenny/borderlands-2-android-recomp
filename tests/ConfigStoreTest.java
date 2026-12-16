@@ -68,10 +68,13 @@ public final class ConfigStoreTest {
         assertEq(balanced.presentFsrSharpnessReduction, s.presentFsrSharpnessReduction,
                 "default==balanced presentFsrSharpnessReduction");
         assertEq(balanced.presentDither, s.presentDither, "default==balanced presentDither");
+        assertEq(balanced.presentScalePct, s.presentScalePct,
+                "default==balanced presentScalePct");
         assertEq("cas", s.presentEffect, "default presentEffect is CAS (Balanced)");
         assertEq(0.2, s.presentFsrSharpnessReduction,
                 "default presentFsrSharpnessReduction is 0.2");
         assertEq(false, s.presentDither, "default presentDither is false");
+        assertEq(100, s.presentScalePct, "default presentScalePct is 100");
         assertUe3BalancedProfile(s, "field defaults");
         assertUe3BalancedProfile(balanced, "balanced preset");
         assertEq(balanced.ue3DrawDistanceScale, s.ue3DrawDistanceScale,
@@ -159,22 +162,34 @@ public final class ConfigStoreTest {
         assertEq(0.2, ConfigStore.sanitizePresentFsrSharpness(Double.NaN), "NaN -> default");
         assertEq(0.2, ConfigStore.sanitizePresentFsrSharpness(
                 Double.POSITIVE_INFINITY), "Inf -> default");
+        assertEq(100, ConfigStore.sanitizePresentScalePct(100), "100 stays full present");
+        assertEq(75, ConfigStore.sanitizePresentScalePct(75), "75 stays present scale");
+        assertEq(75, ConfigStore.sanitizePresentScalePct(80), "80 snaps to 75");
+        assertEq(50, ConfigStore.sanitizePresentScalePct(62), "62 snaps to 50");
+        assertEq(50, ConfigStore.sanitizePresentScalePct(37), "37 snaps to 50");
+        assertEq(100, ConfigStore.sanitizePresentScalePct(36), "36 falls back to 100");
+        assertEq(100, ConfigStore.sanitizePresentScalePct(0), "0 falls back to 100");
+        assertEq(100, ConfigStore.sanitizePresentScalePct(-25), "negative falls back to 100");
+        assertEq(100, ConfigStore.sanitizePresentScalePct(200), "above 100 falls back to 100");
 
         File home = new File(tmpRoot, "present-parse");
         home.mkdirs();
         Files.writeString(new File(home, ConfigStore.FILE_NAME).toPath(),
                 "present_effect = 'FSR' # inline comment\n"
                 + "present_fsr_sharpness_reduction = 0.45\n"
-                + "present_dither = true\n",
+                + "present_dither = true\n"
+                + "present_scale = 75 # percent\n",
                 StandardCharsets.UTF_8);
         ConfigStore s = ConfigStore.load(home);
         assertEq("fsr", s.presentEffect, "parsed present_effect");
         assertEq(0.45, s.presentFsrSharpnessReduction, "parsed sharpness");
         assertEq(true, s.presentDither, "parsed dither");
+        assertEq(75, s.presentScalePct, "parsed present_scale");
 
         s.presentEffect = "cas";
         s.presentFsrSharpnessReduction = 0.75;
         s.presentDither = false;
+        s.presentScalePct = 50;
         s.save(home);
         String content = Files.readString(new File(home, ConfigStore.FILE_NAME).toPath(),
                 StandardCharsets.UTF_8);
@@ -182,22 +197,32 @@ public final class ConfigStoreTest {
         assertTrue(content.contains("present_fsr_sharpness_reduction = 0.75"),
                 "sharpness saved");
         assertTrue(content.contains("present_dither = false"), "dither saved");
+        assertTrue(content.contains("present_scale = 50"), "present scale saved");
 
         ConfigStore reloaded = ConfigStore.load(home);
         assertEq("cas", reloaded.presentEffect, "round-trip effect");
         assertEq(0.75, reloaded.presentFsrSharpnessReduction, "round-trip sharpness");
         assertEq(false, reloaded.presentDither, "round-trip dither");
+        assertEq(50, reloaded.presentScalePct, "round-trip present scale");
 
         // Out-of-range/invalid TOML values sanitize on load.
         Files.writeString(new File(home, ConfigStore.FILE_NAME).toPath(),
                 "present_effect = \"fsr3\"\n"
                 + "present_fsr_sharpness_reduction = 5.5\n"
-                + "present_dither = true\n",
+                + "present_dither = true\n"
+                + "present_scale = 80\n",
                 StandardCharsets.UTF_8);
         ConfigStore clamped = ConfigStore.load(home);
         assertEq("bilinear", clamped.presentEffect, "fsr3 falls back to bilinear");
         assertEq(2.0, clamped.presentFsrSharpnessReduction, "sharpness clamps on load");
         assertEq(true, clamped.presentDither, "dither true on load");
+        assertEq(75, clamped.presentScalePct, "present scale snaps on load");
+
+        Files.writeString(new File(home, ConfigStore.FILE_NAME).toPath(),
+                "present_scale = notanumber\n", StandardCharsets.UTF_8);
+        ConfigStore invalidScale = ConfigStore.load(home);
+        assertEq(100, invalidScale.presentScalePct,
+                "invalid present scale falls back to 100");
     }
 
     private static void testInvalidValuesFallback(File tmpRoot) throws Exception {
@@ -216,11 +241,13 @@ public final class ConfigStoreTest {
     private static void testAllPresets() {
         ConfigStore s = new ConfigStore();
 
+        s.presentScalePct = 50;
         s.applyPreset("performance");
         assertEq(75, s.renderScalePct, "perf renderScalePct uses 75 after menu re-screen");
         assertEq("bilinear", s.presentEffect, "perf presentEffect stays bilinear");
         assertEq(0.2, s.presentFsrSharpnessReduction, "perf FSR sharpness default");
         assertEq(false, s.presentDither, "perf dither default off");
+        assertEq(100, s.presentScalePct, "perf presentScalePct stays 100");
         assertEq(true, s.rbSwap, "perf rbSwap");
         assertEq(true, s.noMsaa, "perf noMsaa");
         assertEq("fast", s.readbackResolve, "perf readback");
@@ -232,6 +259,7 @@ public final class ConfigStoreTest {
         assertEq("bilinear", s.presentEffect, "compat presentEffect stays bilinear");
         assertEq(0.2, s.presentFsrSharpnessReduction, "compat FSR sharpness default");
         assertEq(false, s.presentDither, "compat dither default off");
+        assertEq(100, s.presentScalePct, "compat presentScalePct stays 100");
         assertEq(true, s.rbSwap, "compat rbSwap");
         assertEq(false, s.noMsaa, "compat noMsaa");
         assertEq("full", s.readbackResolve, "compat readback");
@@ -243,6 +271,7 @@ public final class ConfigStoreTest {
         assertEq("cas", s.presentEffect, "bal presentEffect is CAS");
         assertEq(0.2, s.presentFsrSharpnessReduction, "bal FSR sharpness default");
         assertEq(false, s.presentDither, "bal dither default off");
+        assertEq(100, s.presentScalePct, "bal presentScalePct stays 100");
         assertEq(true, s.rbSwap, "bal rbSwap");
         assertEq(true, s.noMsaa, "bal noMsaa");
         assertEq("fast", s.readbackResolve, "bal readback");

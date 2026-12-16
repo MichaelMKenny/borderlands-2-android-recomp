@@ -40,6 +40,7 @@ public final class ConfigStore {
     public static final String KEY_PRESENT_EFFECT = "present_effect";
     public static final String KEY_PRESENT_FSR_SHARPNESS = "present_fsr_sharpness_reduction";
     public static final String KEY_PRESENT_DITHER = "present_dither";
+    public static final String KEY_PRESENT_SCALE = "present_scale";
     public static final String KEY_UE3_DRAW_DISTANCE_SCALE = "bl_ue3_draw_distance_scale";
     public static final String KEY_UE3_DETAIL_MODE = "bl_ue3_detail_mode";
     public static final String KEY_UE3_DYNAMIC_SHADOWS = "bl_ue3_dynamic_shadows";
@@ -136,6 +137,12 @@ public final class ConfigStore {
     // SDK default 0.2).
     public double presentFsrSharpnessReduction = PRESENT_FSR_SHARPNESS_DEFAULT;
     public boolean presentDither = false;
+    // Final presented-frame scale percent (present_scale, restart-to-apply).
+    // 100 = full size; 75/50 shrink only the presenter's swapchain/upscaler
+    // output and Android stretches the buffer to the screen. The 3D scene
+    // stays at gpu_escala_render. All presets keep 100 pending device
+    // validation.
+    public int presentScalePct = 100;
     // UE3 GSystemSettings overrides. Field defaults mirror the Balanced
     // preset (see applyPreset) so a missing TOML boots in the Balanced
     // state; sentinels (-1/0-off) remain available via Compatibility/reset.
@@ -434,6 +441,7 @@ public final class ConfigStore {
             presentEffect = PRESENT_EFFECT_BILINEAR;
             presentFsrSharpnessReduction = PRESENT_FSR_SHARPNESS_DEFAULT;
             presentDither = false;
+            presentScalePct = 100;
             ue3DrawDistanceScale = 50;
             ue3DetailMode = 0;
             ue3DynamicShadows = 0;
@@ -458,6 +466,7 @@ public final class ConfigStore {
             presentEffect = PRESENT_EFFECT_BILINEAR;
             presentFsrSharpnessReduction = PRESENT_FSR_SHARPNESS_DEFAULT;
             presentDither = false;
+            presentScalePct = 100;
             ue3DrawDistanceScale = 0;
             ue3DetailMode = -1;
             ue3DynamicShadows = -1;
@@ -483,6 +492,7 @@ public final class ConfigStore {
             presentEffect = PRESENT_EFFECT_CAS;
             presentFsrSharpnessReduction = PRESENT_FSR_SHARPNESS_DEFAULT;
             presentDither = false;
+            presentScalePct = 100;
             ue3DrawDistanceScale = 80;
             ue3DetailMode = 1;
             ue3DynamicShadows = -1;
@@ -519,6 +529,8 @@ public final class ConfigStore {
         desired.put(KEY_PRESENT_FSR_SHARPNESS,
                 Double.toString(sanitizePresentFsrSharpness(presentFsrSharpnessReduction)));
         desired.put(KEY_PRESENT_DITHER, Boolean.toString(presentDither));
+        desired.put(KEY_PRESENT_SCALE,
+                Integer.toString(sanitizePresentScalePct(presentScalePct)));
         desired.put(KEY_UE3_DRAW_DISTANCE_SCALE, Integer.toString(ue3DrawDistanceScale));
         desired.put(KEY_UE3_DETAIL_MODE, Integer.toString(ue3DetailMode));
         desired.put(KEY_UE3_DYNAMIC_SHADOWS, Integer.toString(ue3DynamicShadows));
@@ -722,6 +734,12 @@ public final class ConfigStore {
             case KEY_PRESENT_DITHER:
                 presentDither = Boolean.parseBoolean(val);
                 break;
+            case KEY_PRESENT_SCALE:
+                try {
+                    presentScalePct = sanitizePresentScalePct(Integer.parseInt(val));
+                } catch (NumberFormatException ignored) {
+                }
+                break;
             case KEY_UE3_DRAW_DISTANCE_SCALE:
                 try {
                     ue3DrawDistanceScale = Integer.parseInt(val);
@@ -889,6 +907,19 @@ public final class ConfigStore {
      * nearest step, with invalid/low values falling back to native 100.
      */
     public static int sanitizeRenderScalePct(int pct) {
+        return sanitizeScaleStepPct(pct);
+    }
+
+    /**
+     * Clamps present_scale to the same offered steps (100 / 75 / 50). 100 is
+     * the full presented frame and the default; it matches
+     * SanitizePresentScalePercent in the SDK's rex/ui/present_scale.h.
+     */
+    public static int sanitizePresentScalePct(int pct) {
+        return sanitizeScaleStepPct(pct);
+    }
+
+    private static int sanitizeScaleStepPct(int pct) {
         if (pct <= 62) {
             return pct >= 37 ? 50 : 100;
         }

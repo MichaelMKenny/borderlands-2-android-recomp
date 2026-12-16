@@ -54,6 +54,7 @@
 #include "rex/graphics/vulkan/transfer_guest_pass.h"
 #include "rex/graphics/vulkan/transfer_load_coverage.h"
 #include "rex/graphics/vulkan/transfer_skip_eligibility.h"
+#include "rex/ui/present_scale.h"
 #include "rex/ui/vulkan/pipeline_cache_storage.h"
 #include "spirv_cache_format.h"
 #include "ue3_system_settings_logic.h"
@@ -3724,6 +3725,60 @@ void TestAtalhoPartialStampDecision() {
 }
 
 // ---------------------------------------------------------------------------
+// present_scale sizing helper (rex/ui/present_scale.h)
+// ---------------------------------------------------------------------------
+
+void TestPresentScaleExtent() {
+  using namespace rex::ui;
+
+  // Default 100% is identity and never changes dimensions.
+  auto full = ComputePresentScaleExtent(3200, 1440, 100);
+  CHECK_EQ(full.width, 3200u);
+  CHECK_EQ(full.height, 1440u);
+
+  // Launcher steps: 75% and 50% of the 3200x1440 test panel.
+  auto p75 = ComputePresentScaleExtent(3200, 1440, 75);
+  CHECK_EQ(p75.width, 2400u);
+  CHECK_EQ(p75.height, 1080u);
+  auto p50 = ComputePresentScaleExtent(3200, 1440, 50);
+  CHECK_EQ(p50.width, 1600u);
+  CHECK_EQ(p50.height, 720u);
+
+  // Odin3 landscape window 1920x1080.
+  auto o75 = ComputePresentScaleExtent(1920, 1080, 75);
+  CHECK_EQ(o75.width, 1440u);
+  CHECK_EQ(o75.height, 810u);
+  auto o50 = ComputePresentScaleExtent(1920, 1080, 50);
+  CHECK_EQ(o50.width, 960u);
+  CHECK_EQ(o50.height, 540u);
+
+  // Sanitizer mirrors ConfigStore.sanitizePresentScalePct.
+  CHECK_EQ(SanitizePresentScalePercent(100), 100u);
+  CHECK_EQ(SanitizePresentScalePercent(75), 75u);
+  CHECK_EQ(SanitizePresentScalePercent(50), 50u);
+  CHECK_EQ(SanitizePresentScalePercent(80), 75u);
+  CHECK_EQ(SanitizePresentScalePercent(63), 75u);
+  CHECK_EQ(SanitizePresentScalePercent(62), 50u);
+  CHECK_EQ(SanitizePresentScalePercent(37), 50u);
+  CHECK_EQ(SanitizePresentScalePercent(36), 100u);
+  CHECK_EQ(SanitizePresentScalePercent(0), 100u);
+  CHECK_EQ(SanitizePresentScalePercent(-25), 100u);
+  CHECK_EQ(SanitizePresentScalePercent(200), 100u);
+
+  // Hand-edited odd dimensions round to nearest and stay >= 1 px.
+  auto odd = ComputePresentScaleExtent(2001, 1125, 75);
+  CHECK_EQ(odd.width, 1501u);
+  CHECK_EQ(odd.height, 844u);
+  auto tiny = ComputePresentScaleExtent(1, 1, 50);
+  CHECK_EQ(tiny.width, 1u);
+  CHECK_EQ(tiny.height, 1u);
+  // Zero dimensions stay zero rather than scaling to 1 unexpectedly.
+  auto zero = ComputePresentScaleExtent(0, 1080, 75);
+  CHECK_EQ(zero.width, 0u);
+  CHECK_EQ(zero.height, 1080u);
+}
+
+// ---------------------------------------------------------------------------
 // gpu_desenho_breakdown bucket classification (desenho_breakdown.h)
 // ---------------------------------------------------------------------------
 
@@ -4404,6 +4459,7 @@ int main() {
   TestCacheRecoveryCompaction();
   TestDesenhoBreakdownClassification();
   TestAtalhoPartialStampDecision();
+  TestPresentScaleExtent();
   TestUe3SystemSettingsOverrides();
 
   std::printf("%d passed, %d failed\n", g_passed, g_failed);

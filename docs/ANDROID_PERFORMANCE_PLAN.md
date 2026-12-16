@@ -941,6 +941,29 @@ APK `55e72f49…`); medians over each capture's timed window:
 - [ ] Confirm on Odin3/Adreno 830 and run a full ABBA/thermal screen before
   promoting any stronger performance claim beyond these preset profiles.
 
+### 9.8 Presenter output scale (`present_scale`, opt-in; default 100)
+
+- [x] `android/patches/70-present-output-scale.patch`: restart-to-apply
+  `present_scale` CVAR (100/75/50, default 100) plus rex-free
+  `present_scale.h`; `AndroidNativeWindowSurface::GetSizeImpl` reports the
+  reduced final-frame extent so the swapchain/upscaler target shrinks while
+  Android compositing stretches it to the window, leaving `gpu_escala_render`
+  and the 720p guest output untouched. Exposed in `ConfigStore` /
+  `ConfigOverlayDialog` with a 3200x1440 → 75% = 2400x1080 example explaining
+  that this scales the presented frame, not the 3D scene.
+- [x] Offline tests (`7354 passed, 0 failed` C++ assertions; all four Java
+  suites pass; `tools/check_patches.py` OK 71 patches).
+- [x] Device screening on Odin3 `3961e6e` (1920x1080, only attached device):
+  all nine 100/75/50 × bilinear/CAS+dither/FSR+dither arms reached MAIN MENU
+  clean with swapchain extents 1920x1080 / 1440x810 / 960x540; 50% visibly
+  softer, intact colors/aspect. Gameplay-HUD gates passed for 100% bilinear,
+  75% FSR+dither and 50% CAS+dither (`hud_ready hp=10.0`, readable HUD).
+  Short 5 s menu perf screening showed no 1080p gain (p50 ~19.4–21.3 ms),
+  so all presets remain at 100; no default was promoted.
+- [ ] Screen on `30c1f958` (3200x1440) for 20:9 letterboxing and
+  1440p-class presenter perf before any preset/default promotion or broader
+  quality claim.
+
 ## 13. Already implemented: do not duplicate
 
 | Item | Local evidence |
