@@ -960,9 +960,20 @@ APK `55e72f49…`); medians over each capture's timed window:
   75% FSR+dither and 50% CAS+dither (`hud_ready hp=10.0`, readable HUD).
   Short 5 s menu perf screening showed no 1080p gain (p50 ~19.4–21.3 ms),
   so all presets remain at 100; no default was promoted.
-- [ ] Screen on `30c1f958` (3200x1440) for 20:9 letterboxing and
-  1440p-class presenter perf before any preset/default promotion or broader
-  quality claim.
+- [x] Screen on `30c1f958` (3200x1440, Adreno 660/Turnip v27.0.0-R4, APK
+  `eb229973…`): all nine 100/75/50 × bilinear/CAS+dither/FSR+dither arms
+  reached verified MAIN MENU and passed `TARGET=gameplay-hud`
+  (`hud_ready hp=10.0`, zero bad markers) with swapchain extents 3200x1440 /
+  2400x1080 / 1600x720, centered 16:9 content (320 px side bars), intact
+  colors, and aligned full-window touch overlay; 50% visibly softer but
+  legible. Short 5 s `[perf-baseline]` menu screening shows a clear
+  1440p-class gain versus 100%: p50 22.94→16.24/17.09 ms (bilinear 75/50),
+  27.58→19.42/16.21 ms (CAS+dither), 28.84→24.17/17.04 ms (FSR+dither),
+  with 1% lows and median fps also rising and all 50% effects converging at
+  ~60–61 fps. Presets and default remain `present_scale=100` (single-arm
+  screening without ABBA/thermal/combat, and 1080p was neutral/slower);
+  FSR/CAS/dither stay opt-in. Evidence `/tmp/opencode/qa/jv6nbqsd/`; see
+  `docs/VALIDATION.md` (2026-12-16 3200x1440 present scale entry).
 
 ## 13. Already implemented: do not duplicate
 
@@ -1029,6 +1040,7 @@ APK `55e72f49…`); medians over each capture's timed window:
 | Driver environment | GPU time, thermals, frame cadence | No color shift, device loss, or cache contamination |
 | Target alignment | GPU time on hot non-aligned targets | No pitch/resolve/viewport mismatch |
 | Render scale (9.5) | Total/`desenho` GPU, fps | Menu + gameplay-HUD image gates; no dependent-pass corruption |
+| Present scale (9.8) | Presenter upscaler/fill p50/p99/fps | Menu + gameplay-HUD image gates; 16:9 letterboxing, colors, touch overlay |
 | Transfer skip (9.3a) | Transfer calls/draws, `transferencias` | 3D scene visible (black scene rejects, 2026-12-10) |
 
 Use `tools/ab_test.py` for one-CVAR experiments. Screen with `--pairs 2` (`C,T,T,C`) and confirm adopted changes with `--pairs 4` (eight runs). The plan records the primary post-HUD mean-frame-time metric, 5% frame/command-CPU and 10% worst-window regression guardrails, a 5% improvement noise band, and a paired CONFIRM image threshold before each run; the final gameplay frame is diagnostic-only. The existing FPS log provides 5-second mean/worst windows for the guardrails; Phase 0 adds separate default-off per-frame p50/p99/1%-low instrumentation. Milestone success alone is not a pass; a neutral screen keeps the experimental default off. Use `tools/ab_perf_verdicts.py <campaign-dir>` to recompute verdicts for older campaign evidence. Add named multi-key profiles and per-role APK identities only after this verdict layer. For multi-patch phases, compare the complete stack to the restored baseline and keep intermediate APKs for bisection.

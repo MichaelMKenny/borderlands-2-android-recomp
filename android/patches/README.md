@@ -764,8 +764,20 @@ diagnose with the swap-view counts in the app log rather than by toggling.
   `50` CAS+dither) all PASSed with the HUD readable and `hud_ready hp=10.0`.
   Short 5 s menu perf baselines showed no gain at 1080p (p50 ~19.4–21.3 ms
   across arms, 75% often slightly slower); all presets stay at `present_scale
-  = 100` pending a 1440p-class device screen. See `docs/VALIDATION.md`
+  = 100` before the 1440p-class device screen below. See `docs/VALIDATION.md`
   (2026-12-16 present output scale entry).
+  **Device 2026-12-16 (Xiaomi `30c1f958`, 3200x1440, Adreno 660/Turnip
+  v27.0.0-R4, APK `eb229973…`):** all nine 100/75/50 ×
+  bilinear/CAS+dither/FSR+dither arms reached verified MAIN MENU and passed
+  gameplay-HUD (`hud_ready hp=10.0`, zero bad markers) with swapchain extents
+  3200x1440 / 2400x1080 / 1600x720, 320 px side bars and an aligned
+  full-window touch overlay; 50% visibly softer but legible. Short 5 s menu
+  perf screening showed a clear 1440p gain versus 100% (p50 22.94→16.24/17.09
+  ms bilinear, 27.58→19.42/16.21 ms CAS+dither, 28.84→24.17/17.04 ms
+  FSR+dither at 75/50%). Presets/default remain 100 because this is
+  single-arm screening without ABBA/thermal/combat evidence and 1080p was
+  neutral. See `docs/VALIDATION.md` (2026-12-16 3200x1440 present scale
+  entry).
 
 ## Known cosmetic differences
 
