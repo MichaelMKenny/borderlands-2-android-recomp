@@ -165,6 +165,9 @@ public final class ConfigStoreTest {
         assertEq(100, ConfigStore.sanitizePresentScalePct(100), "100 stays full present");
         assertEq(75, ConfigStore.sanitizePresentScalePct(75), "75 stays present scale");
         assertEq(75, ConfigStore.sanitizePresentScalePct(80), "80 snaps to 75");
+        assertEq(75, ConfigStore.sanitizePresentScalePct(63), "63 snaps to 75");
+        assertEq(75, ConfigStore.sanitizePresentScalePct(87), "87 snaps to 75");
+        assertEq(100, ConfigStore.sanitizePresentScalePct(88), "88 falls back to 100");
         assertEq(50, ConfigStore.sanitizePresentScalePct(62), "62 snaps to 50");
         assertEq(50, ConfigStore.sanitizePresentScalePct(37), "37 snaps to 50");
         assertEq(100, ConfigStore.sanitizePresentScalePct(36), "36 falls back to 100");
@@ -204,6 +207,18 @@ public final class ConfigStoreTest {
         assertEq(0.75, reloaded.presentFsrSharpnessReduction, "round-trip sharpness");
         assertEq(false, reloaded.presentDither, "round-trip dither");
         assertEq(50, reloaded.presentScalePct, "round-trip present scale");
+
+        // Invalid in-memory values sanitize on save as well as on load.
+        reloaded.presentScalePct = 80;
+        reloaded.save(home);
+        assertTrue(Files.readString(new File(home, ConfigStore.FILE_NAME).toPath(),
+                StandardCharsets.UTF_8).contains("present_scale = 75"),
+                "save snaps present scale to 75");
+        reloaded.presentScalePct = 36;
+        reloaded.save(home);
+        assertTrue(Files.readString(new File(home, ConfigStore.FILE_NAME).toPath(),
+                StandardCharsets.UTF_8).contains("present_scale = 100"),
+                "save falls back to present scale 100");
 
         // Out-of-range/invalid TOML values sanitize on load.
         Files.writeString(new File(home, ConfigStore.FILE_NAME).toPath(),
@@ -255,6 +270,7 @@ public final class ConfigStoreTest {
         assertEq(-1, s.pipelineThreads, "perf threads");
         assertEq(false, s.threadPlacement, "perf threadPlacement");
 
+        s.presentScalePct = 50;
         s.applyPreset("compatibility");
         assertEq("bilinear", s.presentEffect, "compat presentEffect stays bilinear");
         assertEq(0.2, s.presentFsrSharpnessReduction, "compat FSR sharpness default");
@@ -267,6 +283,7 @@ public final class ConfigStoreTest {
         assertEq(0, s.pipelineThreads, "compat threads");
         assertEq(false, s.threadPlacement, "compat threadPlacement");
 
+        s.presentScalePct = 50;
         s.applyPreset("balanced");
         assertEq("cas", s.presentEffect, "bal presentEffect is CAS");
         assertEq(0.2, s.presentFsrSharpnessReduction, "bal FSR sharpness default");

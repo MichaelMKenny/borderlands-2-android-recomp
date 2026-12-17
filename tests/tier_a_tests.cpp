@@ -3735,6 +3735,12 @@ void TestPresentScaleExtent() {
   auto full = ComputePresentScaleExtent(3200, 1440, 100);
   CHECK_EQ(full.width, 3200u);
   CHECK_EQ(full.height, 1440u);
+  auto full_odd = ComputePresentScaleExtent(2001, 1125, 100);
+  CHECK_EQ(full_odd.width, 2001u);
+  CHECK_EQ(full_odd.height, 1125u);
+  auto full_zero = ComputePresentScaleExtent(0, 0, 100);
+  CHECK_EQ(full_zero.width, 0u);
+  CHECK_EQ(full_zero.height, 0u);
 
   // Launcher steps: 75% and 50% of the 3200x1440 test panel.
   auto p75 = ComputePresentScaleExtent(3200, 1440, 75);
@@ -3756,6 +3762,8 @@ void TestPresentScaleExtent() {
   CHECK_EQ(SanitizePresentScalePercent(100), 100u);
   CHECK_EQ(SanitizePresentScalePercent(75), 75u);
   CHECK_EQ(SanitizePresentScalePercent(50), 50u);
+  CHECK_EQ(SanitizePresentScalePercent(88), 100u);
+  CHECK_EQ(SanitizePresentScalePercent(87), 75u);
   CHECK_EQ(SanitizePresentScalePercent(80), 75u);
   CHECK_EQ(SanitizePresentScalePercent(63), 75u);
   CHECK_EQ(SanitizePresentScalePercent(62), 50u);
@@ -3765,10 +3773,21 @@ void TestPresentScaleExtent() {
   CHECK_EQ(SanitizePresentScalePercent(-25), 100u);
   CHECK_EQ(SanitizePresentScalePercent(200), 100u);
 
+  // Hand-edited percentages sanitize before scaling; invalid steps keep native size.
+  auto snap = ComputePresentScaleExtent(3200, 1440, 87);
+  CHECK_EQ(snap.width, 2400u);
+  CHECK_EQ(snap.height, 1080u);
+  auto fallback = ComputePresentScaleExtent(2001, 1125, 36);
+  CHECK_EQ(fallback.width, 2001u);
+  CHECK_EQ(fallback.height, 1125u);
+
   // Hand-edited odd dimensions round to nearest and stay >= 1 px.
   auto odd = ComputePresentScaleExtent(2001, 1125, 75);
   CHECK_EQ(odd.width, 1501u);
   CHECK_EQ(odd.height, 844u);
+  auto odd50 = ComputePresentScaleExtent(2001, 1125, 50);
+  CHECK_EQ(odd50.width, 1001u);
+  CHECK_EQ(odd50.height, 563u);
   auto tiny = ComputePresentScaleExtent(1, 1, 50);
   CHECK_EQ(tiny.width, 1u);
   CHECK_EQ(tiny.height, 1u);
