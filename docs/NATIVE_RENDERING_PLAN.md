@@ -1,6 +1,6 @@
 # Native Rendering Research Report — Borderlands 2 (Xbox 360 on ReXGlue/Android)
 
-Research date: 2026-12-16 (citation/attribution corrections 2026-12-17). No implementation changes accompany this document.
+Research date: 2026-12-16 (citation/attribution corrections and NativeXRenderer-vs-ReXNative fit assessment 2026-12-17). No implementation changes accompany this document.
 
 ## Bottom line
 
@@ -16,7 +16,9 @@ War 3). For BL2 the main unknown is its UE3/XDK D3D layer and device layout; the
 concrete step should be a mapping + trace/observer experiment, not a renderer rewrite.
 Only two generic, reusable D3D-layer native renderer libraries were found (NativeXRenderer
 and ReXNative); everything else is a game-specific D3D-layer fork or a PM4/Xenos-level
-renderer (see section 10).
+renderer (see section 10). Of the two, **NativeXRenderer is the better fit for BL2 Android**
+(as the architecture/renderer model; neither is drop-in); ReXNative is useful only for its
+automated XDK-profile mapping ideas because its renderer is Direct3D 12-only (section 9).
 
 ## 1. What "native rendering" means for this project
 
@@ -139,7 +141,11 @@ becomes a goal, Option A's port can be reassessed; Option C can replace runtime 
 translation once draw paths are known. There is no third general-purpose reusable
 D3D-layer renderer library: outside NativeXRenderer and ReXNative, the viable choices are
 forking/porting one of them, adapting a game-specific D3D-layer renderer, or Option D if a
-PM4-level direct-Vulkan renderer is acceptable.
+PM4-level direct-Vulkan renderer is acceptable. Between the two generic libraries,
+NativeXRenderer is the better fit as the design/renderer model (Vulkan/DiligentCore, built-in
+sync-only CP and draw-state observer, `xdk-d3d-reference.md`); ReXNative's D3D12 backend
+cannot run on Android, so only its automated XDK-profile discovery is worth borrowing
+(section 9).
 
 ## 6. Milestones and rough effort
 
@@ -188,7 +194,9 @@ unknowns.
 
 ## 9. Deep comparison: ReXNative vs NativeXRenderer
 
-Both projects are MIT-licensed native renderers for ReXGlue-recompiled Xbox 360 games, both hook
+Both projects are native renderers for ReXGlue-recompiled Xbox 360 games (ReXNative is MIT;
+NativeXRenderer's LICENSE is MIT text with an added scope paragraph, so GitHub reports its
+SPDX as `NOASSERTION` — read it before reusing code), both hook
 the game's statically linked XDK Direct3D library, and both use per-game data for XDK-specific
 addresses/offsets. They differ sharply in backend, automation, game coverage, and maturity.
 
@@ -214,6 +222,7 @@ addresses/offsets. They differ sharply in backend, automation, game coverage, an
 |---|---|---|
 | Hook discovery | Matches the game's ReXGlue-generated C++ against reference game listings; votes device offsets; handles LTCG-inlined wrappers and argument remapping; fallback push-buffer-only support for D3D older than references | Hook file with one `NATIVE_X_RENDERER_HOOK(address, Call)` per entry point; profile fields for device/object layout; static mapping via generated C++ `loc_` labels and PM4 scans |
 | Renderer core | D3D12 device, command stream, draw/translate/resolve/render-target modules, command-buffer replay, geometry shader fallback, shader specialization/translation, scene learning from resolves | DiligentCore Vulkan core, SDK SPIR-V translator compiled in-process, host render targets/resolve registry, primitive processor, guest memory mirror/page watches, pipelines, queries, scaling/upscaling |
+| Sync-only command processor | Not described in `docs/ARCHITECTURE.md`; the native path is the D3D12 renderer and the doc does not say how Xenos rendering is turned off | Designed in: the SDK command processor keeps executing the ring for fences/events/queries and skips host rendering (SDK patch, "D10") |
 | Scope split | Renderer in `renderer/src/native/`; game-specific values generated into layer files; per-game hooks live in the game's own project | Core in `src/`; public headers/profile; hooks file and engine-specific callbacks live in each game's repo; strict no-game-specific-code rule |
 | Integration | `rexnative_add(... LAYER_DIR ...)` in CMake; app calls `rexnative::host::Configure`, `Attach`, HUD `Initialize`/`Shutdown`; `rexnative prepare ... --project` automates extraction, title update, DLC/content, codegen, hooks, layer, build | Add as submodule + `add_subdirectory`, link `native_x_renderer`; 0.12 registers as `gpu.driver = native` via `RegisterSettings`/`SetProfile`/`RegisterModules`; tool modes run through `ToolModeRequested`/`RunToolMode` |
 | Automation | Very high: title updates, DLC, install-disc content, FPS Boost patches from Xenia Canary, per-title hooks, function discovery, Steam Deck deployment and ReXNative Manager | Medium: mapping tools and observer reduce risk, but the profile/hook file is authored per game; pipeline-list and profiling tools exist |
@@ -240,7 +249,7 @@ addresses/offsets. They differ sharply in backend, automation, game coverage, an
 | Open issues | Perfect Dark levels, Spelunky text, Blur races, UE3 scene detection, CPU-read resolves (Minecraft save thumbnails), frame-generation particles | Documented "Later" items (partial clears, some signed formats, 1_5_5_5/DXT3A, 3D/cube resolves), DLSS/framegen work in progress on POTCAWE |
 | Testing style | Automated adapt validation regenerating known ports, live captures/traces, Steam Deck test runs | Observer as regression test, multi-game test script in recomp-tools, long play sessions (64 min POTCAWE) |
 | Release discipline | Early Access tags, stable/main branches, Manager integration | Formal public interface/versioning/changelog; 0.11 and 0.12 SDK lines maintained |
-| Platform | Windows + Steam Deck (Proton); Vulkan-only `vulkan-experiment` branch exists but is not the documented product | Windows x64 only |
+| Platform | Windows + Steam Deck (Proton); the `vulkan-experiment` branch still documents Direct3D 12 only and no Android support | Windows x64 only; Vulkan/DiligentCore backend and RHI, but no Android build or Turnip path yet |
 
 ### Relevance to BL2 Android
 
@@ -252,6 +261,31 @@ addresses/offsets. They differ sharply in backend, automation, game coverage, an
 | Caveat for BL2 (UE3) | ReXNative lists UE3 titles (Brothers, The Bureau) that render but whose single-surface scene is not detected for upscaling. That affects scene/upscaler hooks rather than draw replacement, but BL2's UE3 pass structure still needs trace/observer work. |
 | Backend implication | ReXNative's D3D12 renderer is not usable on Android; NativeXRenderer's DiligentCore/Vulkan core is structurally closer, though porting it to our 0.10.0 Android fork and Turnip constraints is separate engineering work. |
 | Practical takeaway | Use NativeXRenderer's design, observer, and reference docs as the primary model for a BL2 Android native renderer; borrow ReXNative's automatic XDK-profile discovery and trace/triage tooling concepts. Neither can be adopted wholesale without a port. |
+
+### Which one fits BL2 Android?
+
+**NativeXRenderer fits better as the renderer/architecture model; ReXNative fits only as
+mapping/tooling inspiration.** Neither is drop-in: both require newer ReXGlue SDK forks than
+our 0.10.0 Android tree (or a port), and both are Windows-desktop projects.
+
+| Factor | NativeXRenderer | ReXNative | Verdict |
+|---|---|---|---|
+| Backend / Android viability | Vulkan via DiligentCore (Windows x64 today, no Android support yet); same API family as our `librexgpu-xenos.so` Vulkan path, DiligentCore is portable in principle | Direct3D 12 only; Windows + Steam Deck via vkd3d-proton; the `vulkan-experiment` branch still documents D3D12 and no Android build | **NativeXRenderer** — ReXNative's renderer core cannot run on Android at all |
+| Sync-only command processor | Designed in: CP executes the ring for fences/events/queries and skips host rendering, with Xenos fallback | Not described in its architecture doc | **NativeXRenderer** — this is the missing SDK behavior in our fork |
+| Trace/observer | Built-in trace (F9) and per-draw state observer (F10) verifying 100% of rebuilt draw state; `xdk-d3d-reference.md` draw-state rules (`IM_LOAD`, literal persistence, per-tile differences) | Frame trace `.rxt` record/play, RenderDoc/oracle/Xenia comparison, crash cards; no CP register-file observer described | **NativeXRenderer** — observer is our primary Phase 2 gate |
+| Core/profile split | `DeviceLayout`/`ObjectLayout` profile per game, strict no-game-code core, incomplete profile disables the feature and falls back to Xenos | Generated `game_layer.h` + `d3d_surface.inc`, `rexnative_add()`; very explicit separation | Tie |
+| Per-game setup | Manual hook file + profile, guided docs and mapping tools; "a few hours to one day" to map + observer on a reusable core for reference games | Automatic `python -m rexnative adapt` matches generated code against a reference game and votes device offsets — the strongest mapping automation found | **ReXNative** for mapping; NativeXRenderer for design |
+| SDK / licensing | 0.11.x `recomp` / 0.13 fork; MIT-style LICENSE with scope paragraph (GitHub `NOASSERTION`) | Pinned ReXGlue v0.11.0 fork; MIT | Port effort similar; check NativeXRenderer license text before copying code |
+| Maturity | Observer-verified across several games; reusable library discipline; ~10 stars | Early-access single maintainer; ~37 games tried, mapping broad | Slight edge NativeXRenderer for rigor |
+
+Practical plan: follow NativeXRenderer's design blueprint for Phases 1–4 (device/object layout,
+trace/observer gate, sync-only CP, host Vulkan render targets and resolve registry), read its
+`xdk-d3d-reference.md` / `integrating-a-game.md` / `architecture.md` but do not import its
+DiligentCore/0.13-SDK code; use ReXNative's `adapt` matching idea as BL2 mapping tooling only
+(seeding hook addresses and device offsets from its reference-game tables, validated against
+our own observer); and keep implementation on Option B (project-owned Vulkan renderer on the
+existing Android stack) with HellsGate's ReXGlue SDK v0.10.0 patch series as the closest
+sync-only CP precedent.
 
 ## 10. Other alternatives outside the two generic libraries
 
