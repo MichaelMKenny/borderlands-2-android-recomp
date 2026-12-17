@@ -3022,6 +3022,20 @@ name = "sub_82C05C68"
 [entrypoint.functions.0x823AC800]
 name = "sub_823AC800"
 
+# 2026-12-17 borderlands_251 crash MISSING_FUNC closure (call-site-bounded vtable 0x8225ED58..0x8225F208, 300 slots, 4 unregistered: slots 275/276/289/291; merged .rdata run 377 slots; 0 tail targets)
+[entrypoint.functions.0x82CB0330]
+name = "sub_82CB0330"
+
+[entrypoint.functions.0x82CC50E8]
+name = "sub_82CC50E8"
+
+[entrypoint.functions.0x82CC50F0]
+name = "sub_82CC50F0"
+
+[entrypoint.functions.0x82CC5230]
+name = "sub_82CC5230"
+
+
 # 2026-12-16 TC_Zed cutscene hang: MISSING_FUNC 0x82792CF8 lr=0x82792AB0 and 0x82795DD0 lr=0x8278E33C; adjacent unregistered .rdata vtable slots (0 tail targets)
 [entrypoint.functions.0x82792CF8]
 name = "sub_82792CF8"
