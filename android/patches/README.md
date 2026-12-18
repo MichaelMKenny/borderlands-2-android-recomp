@@ -779,6 +779,82 @@ diagnose with the swap-view counts in the app log rather than by toggling.
   neutral. See `docs/VALIDATION.md` (2026-12-16 3200x1440 present scale
   entry).
 
+## 71 TEMP runtime probes default off (log spam suppression)
+
+- `71-log-temp-probes-default-off.patch` — gates the leftover TEMP runtime
+  diagnostic probes behind five default-off, hot-reloadable
+  (`Lifecycle::kHotReload`) CVARs so the SDK stops flooding logcat /
+  rotating the 5 MB session log every ~10 min, without changing game/runtime
+  behavior. Four are `Log` CVARs in `logging.cpp`; `log_gpu_probes` is
+  defined in `command_processor.cpp` (`librexgpu-xenos.so`) and declared per
+  graphics TU:
+  - `log_watchdog_probes=false` — `WatchdogThread()` `WATCHDOG*` /
+    `WATCHDOGPARK` / `WATCHDOGAPC` / `WATCHDOGSLEEP` / `WATCHDOGMOVIE*` /
+    `WATCHDOGTAB*` / `WATCHDOG*KICK` / `WATCHDOGNUDGE` lines.
+  - `log_kernel_probes=false` — kernel wait/Bink `[PROBE][...]` lines
+    (`waitN`, `binkpump`, `flagkick6/7/8`, `binkspin`, `binkwait[-ret]`,
+    `binkset`, `binkrel`, `binkkick19/2`, `frameskip`, `threadcreate`,
+    `semlife` create/close, `stopapc`, `dpc-queue`).
+  - `log_gpu_stat_probes=false` — the verbose 5 s GPU per-frame stat lines
+    (`faixas`, `trabalho de GPU fora da escala`, `GPU por quadro`,
+    `transferencias`, `transfer load probe`, `stencil dontcare`,
+    `atalho de resolve`, `atalho direct-to-texture`, `tempos`,
+    `pacotes`). The `fps:` line parsed by `ab_perf_verdicts.py`,
+    `menu_profile.py`, and `replay_continue_save.py` is never gated.
+    Pre-existing opt-in gates remain: `gpu_desenho_breakdown`,
+    `gpu_medir_pacotes` (now also requires `log_gpu_stat_probes`),
+    `gpu_log_quadros == -1` `[quadroauto]`, and `gpu_cronometro` for the
+    `GPU por quadro` line.
+  - `log_present_probes=false` — `[presentador] adquisicion anticipada`
+    every 600 frames (still requires `present_adquisicion_anticipada=true`).
+  - `log_gpu_probes=false` — the remaining unconditional GPU/cache `[PROBE]`
+    diagnostics: `vdswapcov` (`pipeline/render_target/cache.cpp`), `texvalid`
+    (`pipeline/texture/cache.cpp`), `dmaskip`/`dmasrc`
+    (`shared_memory.cpp`), `m53swap`/`atalhoswap`/`movietex`/`atalhoplan`
+    (`vulkan/texture_cache.cpp`). Existing configured probe CVARs
+    (`gpu_sonda_*`, `gpu_probe_*`, `gpu_traco_*`, `gpu_log_quadros`) keep
+    their own gates. `forceatalho`/`atalhotake`/startup `resolvegate` entry
+    lines in `vulkan/render_target_cache.cpp` stay ungated (37 startup
+    `[PROBE]` lines/session): gating them was reverted because that build
+    correlated with the documented intermittent MAIN MENU -> CLASS SELECT
+    `moviestop` hang, while the reverted build passed the gameplay-HUD
+    harness.
+  Only log emission is gated; error/function-gap diagnostics (`MISSING_FUNC`,
+  `MISSING_FUNC-GARBAGE`, `FLOOD_DETAIL`, execute-not-in-table, `FATAL`,
+  `Unhandled guest`, `VK_ERROR_DEVICE_LOST`, `[borderlands][state]`,
+  `[borderlands][touch]`) are unconditional. Watchdog mutant/event kicks, the
+  Bink pump releases and `flagkick6/7/8` guest writes,
+  `BinkForceEosIfMegaIntro()`'s frameskip, `binkkick19/2` fake wait statuses,
+  DPC drain, APC queueing, and the 5 s counter exchanges/resets all stay
+  active. The watchdog per-tick sentinel store (`0x8BADF00D` -> `0x8397CB78`)
+  is intentionally left in place: `src/load_fail_probe.cpp` also arms that
+  sentinel unconditionally at movie entry outside this SDK patch, so gating
+  only the SDK re-arm would not remove the trap mutation; it emits no log
+  lines by itself.
+  Offline checks: `python3 -B tools/check_patches.py` (`72 patch file(s)`),
+  `python3 -B tools/test_android_harness.py` (72 tests OK),
+  `tools/test_ab_perf_verdicts.py`, `tools/test_menu_profile.py`,
+  `tools/run_log.py --self-test`, `tools/verify_run.sh --self-test`.
+  Device verification (Odin3 `3961e6e`, Adreno 830, 2026-12-17): APK
+  `17d5ca5377b183a29b00b231131769449618490caee2c92f1785df3425f1293b`;
+  packaged `librexruntime.so` `4aecb0bd…`, `librexgpu-xenos.so`
+  `90a29b65…`, `libmain.so` `57eb3c47…` (stripped-build match verified).
+  Default-off 60 s MAIN MENU logcat sample: 61 `NFSMW-rex` lines/min
+  (baseline 869/min during an idle locked-screen sample), 0
+  WATCHDOG/`[PROBE]`/`presentador`/verbose GPU-stat lines, 12 `fps:` lines;
+  `final_candidate.png` shows MAIN MENU. `TARGET=gameplay-hud`
+  `GP_TIMES="3 8 15"` harness PASS (`/tmp/opencode/final_gameplay_hud3`):
+  milestones `main_menu`, `class_select`, `confirm_character`,
+  `post_confirm`, `gameplay_hud`; `[borderlands][state] hud_ready ...
+  hp=10.0`; 0 WATCHDOG/waitN/binkpump/flagkick/semlife/threadcreate/
+  presentador/verbose GPU-stat lines; 22 `fps:`; 0 MISSING_FUNC/FATAL/
+  DEVICE_LOST/guest AV; 20 SDL touch markers; `bl_intro_skip=true`,
+  `bl_intro_frameskip=true`, `bl_a29d08_full=true` in the effective TOML;
+  config restored byte-for-byte. A diagnostic run with
+  `log_gpu_probes=true` also re-emitted 329 `[PROBE]` lines
+  (vdswapcov/texvalid/atalhotake/...); the TOML-enabled re-emission check
+  for the other four CVARs was not completed in this session.
+
 ## Known cosmetic differences
 
 A reconstruction from a fresh fetch plus all 41 patches differs from the

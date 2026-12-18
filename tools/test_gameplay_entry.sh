@@ -164,7 +164,7 @@ if [ -n "$BL_TEST_CVAR" ] || [ -n "$BL_TEST_VALUE" ]; then
     [[ "$BL_TEST_CVAR" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "invalid BL_TEST_CVAR" >&2; exit 2; }
 fi
 
-ASSIGN=(--assign bl_intro_frameskip=true --assign bl_a29d08_full=true --assign mnk_mode=true --assign vulkan_pipeline_pressure_log=true --assign audio_volcado_s=0)
+ASSIGN=(--assign bl_intro_skip=true --assign bl_intro_frameskip=true --assign bl_a29d08_full=true --assign mnk_mode=true --assign vulkan_pipeline_pressure_log=true --assign audio_volcado_s=0)
 [ -z "$BL_TEST_CVAR" ] || ASSIGN+=(--assign "$BL_TEST_CVAR=$BL_TEST_VALUE")
 if [ -n "${PHASE0_BASELINE_INTERVAL_S:-}" ]; then
     [[ "$PHASE0_BASELINE_INTERVAL_S" =~ ^[0-9]+$ ]] || { echo "PHASE0_BASELINE_INTERVAL_S must be an integer" >&2; exit 2; }

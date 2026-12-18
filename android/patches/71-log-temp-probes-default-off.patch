@@ -1,0 +1,985 @@
+# 71-log-temp-probes-default-off.patch
+#
+# Gates the TEMP SDK runtime diagnostic probe log emissions behind five
+# default-off, hot-reloadable (Lifecycle::kHotReload) CVARs so the runtime
+# stops flooding logcat and rotating the 5 MB session log. Only log emission
+# is gated; all workarounds, state mutations and diagnostic error paths
+# (MISSING_FUNC, MISSING_FUNC-GARBAGE, FLOOD_DETAIL, FATAL, Unhandled guest,
+# VK_ERROR_DEVICE_LOST, [borderlands][state]/[touch]) stay unconditional.
+#
+# CVARs:
+#   log_watchdog_probes (Log, default false, logging.cpp)
+#     - WatchdogThread() WATCHDOG*/WATCHDOGPARK/WATCHDOGAPC/WATCHDOGSLEEP/
+#       WATCHDOGMOVIE*/WATCHDOGTAB*/WATCHDOG*KICK/WATCHDOGNUDGE 5 s dumps.
+#   log_kernel_probes (Log, default false, logging.cpp)
+#     - kernel wait/Bink [PROBE][...] lines: waitN, binkpump (NOSEM/tick/
+#       RELEASEFAIL/captured), flagkick6/7/8, binkspin, binkwait[-ret],
+#       binkset, binkrel, binkkick19/2, frameskip, threadcreate, semlife
+#       (create in xboxkrnl_threading.cpp + close in xboxkrnl_ob.cpp),
+#       stopapc, dpc-queue.
+#   log_gpu_stat_probes (Log, default false, logging.cpp)
+#     - verbose 5 s GPU per-frame stat lines (faixas, trabalho de GPU fora da
+#       escala, GPU por quadro, transferencias, transfer load probe, stencil
+#       dontcare, atalho de resolve/direct-to-texture, tempos, pacotes); the
+#       parsed `fps:` line is always logged unchanged.
+#   log_present_probes (Log, default false, logging.cpp)
+#     - [presentador] adquisicion anticipada stat line every 600 frames (still
+#       requires present_adquisicion_anticipada=true).
+#   log_gpu_probes (Log, default false, command_processor.cpp in
+#   librexgpu-xenos.so; declared per graphics TU)
+#     - remaining unconditional GPU/cache [PROBE] diagnostics: vdswapcov
+#       (pipeline/render_target/cache.cpp), texvalid x3
+#       (pipeline/texture/cache.cpp), dmaskip/dmasrc (shared_memory.cpp),
+#       m53swap/atalhoswap/movietex/atalhoplan (vulkan/texture_cache.cpp).
+#     - Existing configured probe CVARs (gpu_sonda_texbase, gpu_probe_*,
+#       gpu_traco_*, gpu_log_quadros<0, gpu_desenho_breakdown,
+#       gpu_medir_pacotes) keep their own gates; gpu_medir_pacotes now also
+#       requires log_gpu_stat_probes so its line stays in the 5 s block.
+#     - forceatalho/atalhotake/resolvegate-entry in render_target_cache.cpp
+#       stay ungated (37 lines/session; left as-is after they correlated with
+#       the documented intermittent MAIN MENU -> CLASS SELECT moviestop race).
+#
+# Side effects preserved by default: watchdog mutant/event kicks and sentinel
+# store, BinkPumpTickIfStalled() releases/flagkick6/7/8 writes,
+# BinkForceEosIfMegaIntro() frame skip, binkkick19/2 fake wait statuses, DPC
+# drain, APC queueing, and 5 s window counter exchanges/resets. The watchdog
+# per-tick sentinel store (0x8BADF00D -> 0x8397CB78) is intentionally left
+# intact: src/load_fail_probe.cpp arms the same sentinel unconditionally at
+# movie entry outside this SDK patch, and the store emits no logs by itself.
+--- a/include/rex/logging/api.h
++++ b/include/rex/logging/api.h
+@@ -25,6 +25,10 @@
+ REXCVAR_DECLARE(bool, log_verbose);
+ REXCVAR_DECLARE(bool, log_noisy);
+ REXCVAR_DECLARE(bool, log_detalhado);
++REXCVAR_DECLARE(bool, log_watchdog_probes);
++REXCVAR_DECLARE(bool, log_kernel_probes);
++REXCVAR_DECLARE(bool, log_gpu_stat_probes);
++REXCVAR_DECLARE(bool, log_present_probes);
+ REXCVAR_DECLARE(int32_t, log_flush_interval);
+ REXCVAR_DECLARE(int32_t, log_max_file_size_mb);
+ REXCVAR_DECLARE(int32_t, log_max_files);
+--- a/src/core/logging.cpp
++++ b/src/core/logging.cpp
+@@ -54,6 +54,32 @@
+ REXCVAR_DEFINE_BOOL(log_noisy, false, "Log", "Enable noisy/high-frequency log macros");
+ 
+ /*
++ * TEMP diagnostic probes left in the runtime tree (watchdog dump, kernel/Bink
++ * wait probes, 5 s GPU stat block, presenter acquisition stat). Default off so
++ * they do not flood logcat and rotate the session log; their workarounds and
++ * state mutations still run. Hot reload lets a session re-enable them through
++ * borderlands.toml / CLI for triage without rebuilding.
++ */
++REXCVAR_DEFINE_BOOL(log_watchdog_probes, false, "Log",
++                    "TEMP: log the watchdog's 5 s per-thread WATCHDOG* dumps (side effects still run)")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++
++REXCVAR_DEFINE_BOOL(log_kernel_probes, false, "Log",
++                    "TEMP: log kernel wait/Bink [PROBE][...] lines (waitN, binkpump, flagkick, "
++                    "binkset, stopapc, dpc-queue, ...); side effects still run")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++
++REXCVAR_DEFINE_BOOL(log_gpu_stat_probes, false, "Log",
++                    "TEMP: log the verbose 5 s GPU per-frame stat lines (faixas, transferencias, "
++                    "atalho, tempos, ...); the required 'fps:' line is always logged")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++
++REXCVAR_DEFINE_BOOL(log_present_probes, false, "Log",
++                    "TEMP: log the presenter [presentador] adquisicion anticipada stat line every "
++                    "600 frames")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++
++/*
+  * Periodic flush once per second (0 turns it off).
+  *
+  * It goes together with flush_level being `warn` instead of `info` (see rex/logging/types.h):
+--- a/src/graphics/pipeline/render_target/cache.cpp
++++ b/src/graphics/pipeline/render_target/cache.cpp
+@@ -64,6 +64,7 @@
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+ REXCVAR_DECLARE(bool, gpu_sin_msaa);
+ REXCVAR_DECLARE(int32_t, gpu_msaa_muestras);
++REXCVAR_DECLARE(bool, log_gpu_probes);
+ 
+ namespace rex::graphics {
+ 
+@@ -1175,10 +1176,11 @@
+   // 120th (total cap 40) so early, menu, and idle phases are all sampled.
+   // rects==0 means no host RT owns the span (dump skipped -> stale EDRAM
+   // buffer copied -> per-boot garbage); rects>0 names the owning coverage.
+-  if (resolve_info.copy_dest_base == 0x1F5F8000u ||
+-      resolve_info.copy_dest_base == 0x139EE000u ||
+-      resolve_info.copy_dest_base == 0x132B0000u ||
+-      resolve_info.copy_dest_base == 0x12F18000u) {
++  if (REXCVAR_GET(log_gpu_probes) &&
++      (resolve_info.copy_dest_base == 0x1F5F8000u ||
++       resolve_info.copy_dest_base == 0x139EE000u ||
++       resolve_info.copy_dest_base == 0x132B0000u ||
++       resolve_info.copy_dest_base == 0x12F18000u)) {
+     static uint32_t s_probe_calls = 0;
+     static uint32_t s_probe_logged = 0;
+     ++s_probe_calls;
+--- a/src/graphics/pipeline/texture/cache.cpp
++++ b/src/graphics/pipeline/texture/cache.cpp
+@@ -58,6 +58,8 @@
+ }
+ }  // namespace
+ 
++REXCVAR_DECLARE(bool, log_gpu_probes);
++
+ REXCVAR_DEFINE_INT32(texture_cache_memory_limit_render_to_texture, 24, "GPU",
+                      "Texture cache memory limit for render-to-texture (MB)")
+     .range(1, 256)
+@@ -522,7 +524,7 @@
+     }
+     return TexvalidSlot(base, is_fb);
+   };
+-  const int texvalid_hit = texvalid_slot();
++  const int texvalid_hit = REXCVAR_GET(log_gpu_probes) ? texvalid_slot() : -1;
+   if (texvalid_hit >= 0) {
+     static uint32_t s_texcalls_skip[5] = {};
+     static uint32_t s_texlogged_skip[5] = {};
+@@ -565,7 +567,7 @@
+           texture.key().GetWidth(), texture.key().GetHeight(), texture.GetGuestBaseSize(),
+           outdated_mask);
+     }
+-    {
++    if (REXCVAR_GET(log_gpu_probes)) {
+       const uint32_t probe_base = texture.key().base_page << 12;
+       int probe_slot = -1;
+       const bool is_fb = texture.key().format == xenos::TextureFormat::k_8_8_8_8 &&
+@@ -604,7 +606,7 @@
+         texture.key().GetWidth(), texture.key().GetHeight(), texture.GetGuestBaseSize(),
+         outdated_mask, base_outdated ? 1 : 0, mips_outdated ? 1 : 0);
+   }
+-  {
++  if (REXCVAR_GET(log_gpu_probes)) {
+     const uint32_t probe_base = texture.key().base_page << 12;
+     int probe_slot = -1;
+     const bool is_fb3 =
+--- a/src/graphics/shared_memory.cpp
++++ b/src/graphics/shared_memory.cpp
+@@ -24,6 +24,8 @@
+ #include <rex/math.h>
+ #include <rex/memory.h>
+ 
++REXCVAR_DECLARE(bool, log_gpu_probes);
++
+ namespace rex::graphics {
+ 
+ SharedMemory::SharedMemory(memory::Memory& memory) : memory_(memory) {
+@@ -514,7 +516,7 @@
+         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() -
+                                                          s_dma_t0)
+             .count() >= 60;
+-    if (s_dma_late) {
++    if (REXCVAR_GET(log_gpu_probes) && s_dma_late) {
+       for (const auto& range : merged_ranges) {
+         // TEMP PROBE: movie-VB-sized requests (96 B = 4 verts x 24 B) log
+         // source bytes + DMA pages. VB mirror zeros => degenerate quad =>
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -415,6 +415,10 @@
+                      "Debug: log this many frames of resolves, texture loads and swaps in order ([quadro] lines), "
+                      "starting gpu_log_quadros_apos_s seconds after the first frame");
+ REXCVAR_DEFINE_INT32(gpu_log_quadros_apos_s, 90, "GPU", "Debug: see gpu_log_quadros");
++REXCVAR_DEFINE_BOOL(log_gpu_probes, false, "Log",
++                    "TEMP: log graphics pipeline/cache [PROBE] diagnostics (vdswapcov, texvalid, "
++                    "dmaskip/dmasrc, atalhoswap, movietex, atalhoplan, m53swap); off = suppressed")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+ 
+ REXCVAR_DECLARE(uint32_t, gpu_probe_texload_poison);
+ REXCVAR_DECLARE(bool, vulkan_pipeline_compile_never_blocks);
+@@ -3018,14 +3022,26 @@
+         const double submits = count(g_cp_times.submits);
+         const double bin_selects = count(g_cp_times.bin_selects);
+         const double predicated_skipped = count(g_cp_times.predicated_skipped);
+-        REXGPU_INFO("faixas (predicated tiling) por quadro: {:.1f} SET_BIN_SELECT, {:.0f} pacotes pulados",
+-                    bin_selects, predicated_skipped);
+-        REXGPU_INFO("trabalho de GPU fora da escala, por quadro: resolves {:.2f} Mpx, {:.1f} texturas carregadas "
+-                    "({:.2f} Mpx)",
+-                    double(g_cp_times.resolve_pixels.exchange(0, std::memory_order_relaxed)) / 1e6 * per_frame,
+-                    count(g_cp_times.texture_loads),
+-                    double(g_cp_times.texture_load_pixels.exchange(0, std::memory_order_relaxed)) / 1e6 *
+-                        per_frame);
++        // Verbose per-frame GPU stat lines are TEMP probes: off by default,
++        // hot-reloadable via borderlands.toml/CLI. The 'fps:' line above is
++        // always kept. Window counters are still consumed while off so a hot
++        // reload later never inherits stale sums.
++        const bool log_stats = REXCVAR_QUERY(bool, log_gpu_stat_probes);
++        if (log_stats) {
++          REXGPU_INFO("faixas (predicated tiling) por quadro: {:.1f} SET_BIN_SELECT, {:.0f} pacotes pulados",
++                      bin_selects, predicated_skipped);
++        }
++        const double resolve_pixels_mpx =
++            double(g_cp_times.resolve_pixels.exchange(0, std::memory_order_relaxed)) / 1e6 * per_frame;
++        const double texture_loads = count(g_cp_times.texture_loads);
++        const double texture_load_pixels_mpx =
++            double(g_cp_times.texture_load_pixels.exchange(0, std::memory_order_relaxed)) / 1e6 *
++            per_frame;
++        if (log_stats) {
++          REXGPU_INFO("trabalho de GPU fora da escala, por quadro: resolves {:.2f} Mpx, {:.1f} texturas carregadas "
++                      "({:.2f} Mpx)",
++                      resolve_pixels_mpx, texture_loads, texture_load_pixels_mpx);
++        }
+         if (cronometro_pool_ != VK_NULL_HANDLE) {
+           static const char* const kNomes[] = {"desenho", "transferencias", "dump",  "copia",
+                                                "cargas de textura", "atalho", "apresentacao", "outro"};
+@@ -3033,11 +3049,15 @@
+           double total = 0.0;
+           for (size_t e = 0; e < size_t(GpuEtapa::kCount); ++e) {
+             const double ms_etapa = cronometro_ns_[e] / 1e6 * per_frame;
+-            total += ms_etapa;
+-            linha += fmt::format("  {} {:.1f}", kNomes[e], ms_etapa);
++            if (log_stats) {
++              total += ms_etapa;
++              linha += fmt::format("  {} {:.1f}", kNomes[e], ms_etapa);
++            }
+             cronometro_ns_[e] = 0.0;
+           }
+-          REXGPU_INFO("GPU por quadro: {:.1f} ms ={}", total, linha);
++          if (log_stats) {
++            REXGPU_INFO("GPU por quadro: {:.1f} ms ={}", total, linha);
++          }
+         }
+         if (cronometro_pool_ != VK_NULL_HANDLE && REXCVAR_GET(gpu_desenho_breakdown)) {
+           // Per-frame averages over this window, like the cronometro line
+@@ -3067,19 +3087,29 @@
+           bucket_ns = 0.0;
+         }
+         desenho_counters_.Reset();
+-        REXGPU_INFO("transferencias por quadro: {:.1f} chamadas, {:.1f} draws de transferencia",
+-                    count(g_cp_times.transfer_calls), count(g_cp_times.transfer_draws));
+-        REXGPU_INFO("transfer load probe por quadro: transfer_passes {:.1f}, "
+-                    "transfer_full_coverage_passes {:.1f}, transfer_dont_care_passes {:.1f}, "
+-                    "transfer_merged_guest_passes {:.1f}",
+-                    count(g_cp_times.transfer_passes),
+-                    count(g_cp_times.transfer_full_coverage_passes),
+-                    count(g_cp_times.transfer_dont_care_passes),
+-                    count(g_cp_times.transfer_merged_guest_passes));
+-        REXGPU_INFO("stencil dontcare por quadro: stencil_dont_care_passes {:.1f}, "
+-                    "stencil_reenter_passes {:.1f}",
+-                    count(g_cp_times.stencil_dont_care_passes),
+-                    count(g_cp_times.stencil_reenter_passes));
++        const double transfer_calls = count(g_cp_times.transfer_calls);
++        const double transfer_draws = count(g_cp_times.transfer_draws);
++        const double transfer_passes = count(g_cp_times.transfer_passes);
++        const double transfer_full = count(g_cp_times.transfer_full_coverage_passes);
++        const double transfer_dont_care = count(g_cp_times.transfer_dont_care_passes);
++        const double transfer_merged = count(g_cp_times.transfer_merged_guest_passes);
++        const double stencil_dont_care = count(g_cp_times.stencil_dont_care_passes);
++        const double stencil_reenter = count(g_cp_times.stencil_reenter_passes);
++        if (log_stats) {
++          REXGPU_INFO("transferencias por quadro: {:.1f} chamadas, {:.1f} draws de transferencia",
++                      transfer_calls, transfer_draws);
++          REXGPU_INFO("transfer load probe por quadro: transfer_passes {:.1f}, "
++                      "transfer_full_coverage_passes {:.1f}, transfer_dont_care_passes {:.1f}, "
++                      "transfer_merged_guest_passes {:.1f}",
++                      transfer_passes, transfer_full, transfer_dont_care, transfer_merged);
++          REXGPU_INFO("stencil dontcare por quadro: stencil_dont_care_passes {:.1f}, "
++                      "stencil_reenter_passes {:.1f}",
++                      stencil_dont_care, stencil_reenter);
++        }
++        // The block below stays unindented and contiguous so patch 33's hunk
++        // context (reverse-checked by tools/test_android_harness.py) still
++        // matches; only the enclosing if (log_stats) is added.
++        if (log_stats) {
+         REXGPU_INFO("atalho de resolve por quadro: {:.1f} resolves, {:.1f} texturas preenchidas, {:.2f} perdidos",
+                     count(g_cp_times.atalho_resolves), count(g_cp_times.atalho_hits),
+                     count(g_cp_times.atalho_misses));
+@@ -3112,6 +3142,18 @@
+           std::fill(std::begin(g_cp_packet_ns), std::end(g_cp_packet_ns), 0);
+           std::fill(std::begin(g_cp_packet_count), std::end(g_cp_packet_count), 0);
+         }
++        } else {
++          // Still consume the window counters with logging off.
++          (void)count(g_cp_times.atalho_resolves);
++          (void)count(g_cp_times.atalho_hits);
++          (void)count(g_cp_times.atalho_misses);
++          (void)count(g_cp_times.atalho_direct_hits);
++          (void)count(g_cp_times.atalho_pool_fallbacks);
++          if (REXCVAR_GET(gpu_medir_pacotes)) {
++            std::fill(std::begin(g_cp_packet_ns), std::end(g_cp_packet_ns), 0);
++            std::fill(std::begin(g_cp_packet_count), std::end(g_cp_packet_count), 0);
++          }
++        }
+         fps_frames = 0;
+         fps_worst_ms = 0.0;
+         fps_since = fps_now;
+--- a/src/graphics/vulkan/texture_cache.cpp
++++ b/src/graphics/vulkan/texture_cache.cpp
+@@ -85,6 +85,7 @@
+ // Defined in command_processor.cpp; gates the capped [atalho-direct]
+ // fallback diagnostics in TryAcquireAtalhoDirectTexture below.
+ REXCVAR_DECLARE(bool, gpu_cronometro);
++REXCVAR_DECLARE(bool, log_gpu_probes);
+ 
+ #include <rex/platform.h>
+ #if REX_PLATFORM_SWITCH
+@@ -1573,7 +1574,7 @@
+   // derived present-path facts, for the frontbuffer swap source. The
+   // declaration is the same at every frontbuffer swap, so the first few
+   // logged lines (movie era) already answer it.
+-  if ((key.base_page << 12) == 0x1F5F8000u) {
++  if (REXCVAR_GET(log_gpu_probes) && (key.base_page << 12) == 0x1F5F8000u) {
+     static uint32_t s_m53_swz_logged = 0;
+     if (s_m53_swz_logged < 6) {
+       ++s_m53_swz_logged;
+@@ -1990,7 +1991,7 @@
+   // texture take — kind 0 (normal), 1 (shortcut only), 2 (load+stamp)?
+   {
+     static uint32_t s_swp = 0, s_swp_logged = 0;
+-    if ((texture_key.base_page << 12) == 0x1F5F8000u) {
++    if (REXCVAR_GET(log_gpu_probes) && (texture_key.base_page << 12) == 0x1F5F8000u) {
+       ++s_swp;
+       if ((s_swp <= 3 || s_swp % 600 == 0) && s_swp_logged < 12) {
+         ++s_swp_logged;
+@@ -2006,7 +2007,7 @@
+   // guest upload and serves shortcut data (possibly a stale black image).
+   // Per-base counters: the old shared %30 counter was consumed by higher-rate
+   // U/V+menu entries, aliasing Y out of the logs entirely.
+-  {
++  if (REXCVAR_GET(log_gpu_probes)) {
+     const uint32_t probe_base = texture_key.base_page << 12;
+     if (texture_key.format == xenos::TextureFormat::k_8 && texture_key.GetWidth() >= 640) {
+       const bool is_y = (probe_base == 0x19AD6000u);
+@@ -2036,7 +2037,7 @@
+   if (atalho_kind == 1 || stamp_only_partial) {
+     // TEMP PROBE (atalho tiling triage): the ONLY present-side transform
+     // that can stamp 4 clean tiles is a multi-part plan. Log parts.
+-    {
++    if (REXCVAR_GET(log_gpu_probes)) {
+       static uint32_t s_apl = 0, s_apl_logged = 0;
+       ++s_apl;
+       if ((s_apl <= 3 || s_apl % 600 == 0) && s_apl_logged < 12) {
+--- a/src/kernel/xboxkrnl/xboxkrnl_ob.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_ob.cpp
+@@ -225,7 +225,7 @@
+   REXKRNL_IMPORT_TRACE("NtClose", "handle={:#x}", (uint32_t)handle);
+   // TEMP PROBE (BL2 worker-exit triage, REVERT before release): log semaphore
+   // closes so the parked worker's handle can be matched to its lifetime.
+-  {
++  if (REXCVAR_GET(log_kernel_probes)) {
+     auto obj = REX_KERNEL_OBJECTS()->LookupObject<XObject>(handle);
+     if (obj && obj->type() == XObject::Type::Semaphore) {
+       static std::atomic<uint32_t> s_semclose{0};
+--- a/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
+@@ -119,17 +119,21 @@
+   if (start_address.guest_address() == 0x823CA508u ||
+       start_address.guest_address() == 0x8356CD28u) {
+     auto* creator = XThread::GetCurrentThread();
+-    uint32_t creator_tid = creator ? creator->thread_id() : 0;
+-    uint32_t creator_lr = 0;
+-    if (creator && creator->thread_state() && creator->thread_state()->context()) {
+-      creator_lr = static_cast<uint32_t>(creator->thread_state()->context()->lr);
+-    }
+-    REXKRNL_INFO(
+-        "[PROBE][threadcreate] creator_tid={} creator_lr={:08X} start={:08X} context={:08X}",
+-        creator_tid, creator_lr, start_address.guest_address(), start_context.guest_address());
+     if (start_address.guest_address() == 0x823CA508u && creator) {
+       s_game_thread_handle = static_cast<uint32_t>(creator->handle());
+-      REXKRNL_INFO("[PROBE][threadcreate] game_thread_handle={:08X}", s_game_thread_handle);
++    }
++    if (REXCVAR_GET(log_kernel_probes)) {
++      uint32_t creator_tid = creator ? creator->thread_id() : 0;
++      uint32_t creator_lr = 0;
++      if (creator && creator->thread_state() && creator->thread_state()->context()) {
++        creator_lr = static_cast<uint32_t>(creator->thread_state()->context()->lr);
++      }
++      REXKRNL_INFO(
++          "[PROBE][threadcreate] creator_tid={} creator_lr={:08X} start={:08X} context={:08X}",
++          creator_tid, creator_lr, start_address.guest_address(), start_context.guest_address());
++      if (start_address.guest_address() == 0x823CA508u && creator) {
++        REXKRNL_INFO("[PROBE][threadcreate] game_thread_handle={:08X}", s_game_thread_handle);
++      }
+     }
+   }
+   REXKRNL_IMPORT_TRACE(
+@@ -657,7 +661,7 @@
+         s.alert == alertable) {
+       ++s.calls;
+       // Poll-spin evidence: a hot re-wait loop on one tuple.
+-      if (s.calls == 1000 || s.calls == 100000) {
++      if ((s.calls == 1000 || s.calls == 100000) && REXCVAR_GET(log_kernel_probes)) {
+         REXKRNL_INFO("[PROBE][binkspin] api={} tid={} obj={:08X} handle={:08X} calls={} type={} timeout_ptr={} timeout_raw={}", api, tid,
+                      obj_guest, obj_handle, s.calls, obj_type, has_timeout ? 1 : 0, timeout_raw);
+       }
+@@ -674,11 +678,13 @@
+   ++g_binkprobe_emitted[cap_slot][api_id];
+   ++g_binkprobe_emitted_total;
+   const int64_t timeout_ms = has_timeout && timeout_raw < 0 ? timeout_raw / -10000 : 0;
+-  REXKRNL_INFO(
+-      "[PROBE][binkwait] api={} tid={} obj={:08X} handle={:08X} type={} name='{}' "
+-      "alert={} timeout_ptr={} timeout_raw={} timeout_ms={} lr={:08X}",
+-      api, tid, obj_guest, obj_handle, obj_type, obj_name, alertable, has_timeout ? 1 : 0,
+-      timeout_raw, timeout_ms, BinkProbeCurLr());
++  if (REXCVAR_GET(log_kernel_probes)) {
++    REXKRNL_INFO(
++        "[PROBE][binkwait] api={} tid={} obj={:08X} handle={:08X} type={} name='{}' "
++        "alert={} timeout_ptr={} timeout_raw={} timeout_ms={} lr={:08X}",
++        api, tid, obj_guest, obj_handle, obj_type, obj_name, alertable, has_timeout ? 1 : 0,
++        timeout_raw, timeout_ms, BinkProbeCurLr());
++  }
+ }
+ 
+ struct BinkRetSeen {
+@@ -715,8 +721,10 @@
+     return;
+   }
+   ++g_binkret_emitted[cap_slot][api_id];
+-  REXKRNL_INFO("[PROBE][binkwait-ret] api={} tid={} obj={:08X} handle={:08X} status={:#010x}",
+-               api, tid, obj_guest, obj_handle, status);
++  if (REXCVAR_GET(log_kernel_probes)) {
++    REXKRNL_INFO("[PROBE][binkwait-ret] api={} tid={} obj={:08X} handle={:08X} status={:#010x}",
++                 api, tid, obj_guest, obj_handle, status);
++  }
+ }
+ 
+ void ProbeBinkSet(const char* api, uint32_t api_id, const void* native_obj, uint32_t obj_guest,
+@@ -747,10 +755,12 @@
+       return;
+     }
+   }
+-  REXKRNL_INFO(
+-      "[PROBE][binkset] api={} tid={} obj={:08X} handle={:08X} type={} name='{}' "
+-      "inc={} wait={} lr={:08X}",
+-      api, tid, obj_guest, obj_handle, obj_type, obj_name, inc, wait, BinkProbeCurLr());
++  if (REXCVAR_GET(log_kernel_probes)) {
++    REXKRNL_INFO(
++        "[PROBE][binkset] api={} tid={} obj={:08X} handle={:08X} type={} name='{}' "
++        "inc={} wait={} lr={:08X}",
++        api, tid, obj_guest, obj_handle, obj_type, obj_name, inc, wait, BinkProbeCurLr());
++  }
+ }
+ }  // namespace
+ 
+@@ -897,7 +907,7 @@
+     // here means the pump handle died (post-EOS CloseHandle?) rather than
+     // the waiter ignoring credit.
+     static uint32_t s_pump_nosem = 0;
+-    if (++s_pump_nosem <= 3 || s_pump_nosem % 12 == 0) {
++    if ((++s_pump_nosem <= 3 || s_pump_nosem % 12 == 0) && REXCVAR_GET(log_kernel_probes)) {
+       REXKRNL_INFO("[PROBE][binkpump] NOSEM n={} handle={:08X}", s_pump_nosem, handle);
+     }
+     return;
+@@ -905,10 +915,12 @@
+   int32_t prev = 0;
+   if (sem->ReleaseSemaphore(1, &prev)) {
+     const uint32_t n = g_bink_pumped.fetch_add(1, std::memory_order_relaxed) + 1;
+-    REXKRNL_INFO("[PROBE][binkpump] tick n={} prev={} handle={:08X}", n, prev, handle);
++    if (REXCVAR_GET(log_kernel_probes)) {
++      REXKRNL_INFO("[PROBE][binkpump] tick n={} prev={} handle={:08X}", n, prev, handle);
++    }
+   } else {
+     static uint32_t s_pump_fail = 0;
+-    if (++s_pump_fail <= 3 || s_pump_fail % 12 == 0) {
++    if ((++s_pump_fail <= 3 || s_pump_fail % 12 == 0) && REXCVAR_GET(log_kernel_probes)) {
+       REXKRNL_INFO("[PROBE][binkpump] RELEASEFAIL n={} handle={:08X}", s_pump_fail, handle);
+     }
+   }
+@@ -993,12 +1005,14 @@
+           }
+         }
+       }
+-      for (uint32_t i = 0; i < ncand; ++i) {
+-        const auto& c = cands[i];
+-        REXKRNL_INFO("[PROBE][flagkick6] cand{} base={:08X} 52={:08X} 128={:08X} 136={:08X} "
+-                     "188={} 192={} 196={} 208={:08X} 256={:08X}{}",
+-                     i, c.base, c.w52, c.w128, c.w136, c.w188, c.w192, c.w196, c.w208, c.w256,
+-                     (c.w256 == c.base + 256) ? " SELFREF" : "");
++      if (REXCVAR_GET(log_kernel_probes)) {
++        for (uint32_t i = 0; i < ncand; ++i) {
++          const auto& c = cands[i];
++          REXKRNL_INFO("[PROBE][flagkick6] cand{} base={:08X} 52={:08X} 128={:08X} 136={:08X} "
++                       "188={} 192={} 196={} 208={:08X} 256={:08X}{}",
++                       i, c.base, c.w52, c.w128, c.w136, c.w188, c.w192, c.w196, c.w208, c.w256,
++                       (c.w256 == c.base + 256) ? " SELFREF" : "");
++        }
+       }
+       uint32_t pick = 0xFFFFFFFFu;
+       for (uint32_t i = 0; i < ncand; ++i) {
+@@ -1008,21 +1022,29 @@
+         }
+       }
+       if (pick == 0xFFFFFFFFu) {
+-        REXKRNL_INFO("[PROBE][flagkick6] ABORT no self-ref candidate (n={})", ncand);
++        if (REXCVAR_GET(log_kernel_probes)) {
++          REXKRNL_INFO("[PROBE][flagkick6] ABORT no self-ref candidate (n={})", ncand);
++        }
+       } else {
+         const auto& c = cands[pick];
+         if (c.w192 == 1) {
+-          REXKRNL_INFO("[PROBE][flagkick6] consumer already tore down ([192]=1); stall "
+-                       "is downstream, not writing");
++          if (REXCVAR_GET(log_kernel_probes)) {
++            REXKRNL_INFO("[PROBE][flagkick6] consumer already tore down ([192]=1); stall "
++                         "is downstream, not writing");
++          }
+           s_fk6 = 2;
+         } else if (c.w196 != 0) {
+-          REXKRNL_INFO("[PROBE][flagkick6] ABORT [196]={} nonzero", c.w196);
++          if (REXCVAR_GET(log_kernel_probes)) {
++            REXKRNL_INFO("[PROBE][flagkick6] ABORT [196]={} nonzero", c.w196);
++          }
+         } else {
+           uint32_t* p188 = mem->TranslateVirtual<uint32_t*>(c.base + 188);
+           uint32_t* p196 = mem->TranslateVirtual<uint32_t*>(c.base + 196);
+           uint32_t* p208 = mem->TranslateVirtual<uint32_t*>(c.base + 208);
+           if (!p188 || !p196 || !p208) {
+-            REXKRNL_INFO("[PROBE][flagkick6] ABORT null write ptr");
++            if (REXCVAR_GET(log_kernel_probes)) {
++              REXKRNL_INFO("[PROBE][flagkick6] ABORT null write ptr");
++            }
+           } else {
+             *p188 = __builtin_bswap32(1u);
+             *p196 = __builtin_bswap32(0u);
+@@ -1030,8 +1052,10 @@
+             s_fk6 = 1;
+             int32_t fprev = 0;
+             const bool wok = sem->ReleaseSemaphore(1, &fprev);
+-            REXKRNL_INFO("[PROBE][flagkick6] wrote base={:08X} [188]=1 [208]|=1 wake={} prev={}",
+-                         c.base, wok, fprev);
++            if (REXCVAR_GET(log_kernel_probes)) {
++              REXKRNL_INFO("[PROBE][flagkick6] wrote base={:08X} [188]=1 [208]|=1 wake={} prev={}",
++                           c.base, wok, fprev);
++            }
+           }
+         }
+       }
+@@ -1054,23 +1078,31 @@
+       uint32_t* pf = mem7 ? mem7->TranslateVirtual<uint32_t*>(kFlag) : nullptr;
+       uint32_t* pe = mem7 ? mem7->TranslateVirtual<uint32_t*>(kExit) : nullptr;
+       if (!pf || !pe) {
+-        REXKRNL_INFO("[PROBE][flag7] ABORT null ptr");
++        if (REXCVAR_GET(log_kernel_probes)) {
++          REXKRNL_INFO("[PROBE][flag7] ABORT null ptr");
++        }
+       } else {
+         uint32_t fv = 0, ev = 0;
+         std::memcpy(&fv, pf, 4);
+         std::memcpy(&ev, pe, 4);
+         fv = __builtin_bswap32(fv);
+         ev = __builtin_bswap32(ev);
+-        REXKRNL_INFO("[PROBE][flag7] before flag[-27960]={} exit[-27908]={}", fv, ev);
++        if (REXCVAR_GET(log_kernel_probes)) {
++          REXKRNL_INFO("[PROBE][flag7] before flag[-27960]={} exit[-27908]={}", fv, ev);
++        }
+         if (fv == 0) {
+           *pf = __builtin_bswap32(1u);
+           s_f7 = 1;
+           int32_t fprev = 0;
+           const bool wok = sem->ReleaseSemaphore(1, &fprev);
+-          REXKRNL_INFO("[PROBE][flag7] wrote [-27960]=1 wake={} prev={}", wok, fprev);
++          if (REXCVAR_GET(log_kernel_probes)) {
++            REXKRNL_INFO("[PROBE][flag7] wrote [-27960]=1 wake={} prev={}", wok, fprev);
++          }
+         } else {
+           s_f7 = 2;
+-          REXKRNL_INFO("[PROBE][flag7] flag already set; not writing");
++          if (REXCVAR_GET(log_kernel_probes)) {
++            REXKRNL_INFO("[PROBE][flag7] flag already set; not writing");
++          }
+         }
+       }
+     }
+@@ -1092,7 +1124,9 @@
+       uint32_t* pm1240 =
+           mem8 ? mem8->TranslateVirtual<uint32_t*>(g_bink_movie_obj + 1240) : nullptr;
+       if (!pm280 || !pm200 || !pm12 || !pm1240) {
+-        REXKRNL_INFO("[PROBE][flag8] ABORT null ptr obj={:08X}", g_bink_movie_obj);
++        if (REXCVAR_GET(log_kernel_probes)) {
++          REXKRNL_INFO("[PROBE][flag8] ABORT null ptr obj={:08X}", g_bink_movie_obj);
++        }
+       } else {
+         uint32_t v280 = 0, v200 = 0, v12 = 0, v1240 = 0;
+         std::memcpy(&v280, pm280, 4);
+@@ -1103,17 +1137,23 @@
+         v200 = __builtin_bswap32(v200);
+         v12 = __builtin_bswap32(v12);
+         v1240 = __builtin_bswap32(v1240);
+-        REXKRNL_INFO("[PROBE][flag8] obj={:08X} [280]={} [200]={} [12]={} [1240]={}",
+-                     g_bink_movie_obj, v280, v200, v12, v1240);
++        if (REXCVAR_GET(log_kernel_probes)) {
++          REXKRNL_INFO("[PROBE][flag8] obj={:08X} [280]={} [200]={} [12]={} [1240]={}",
++                       g_bink_movie_obj, v280, v200, v12, v1240);
++        }
+         if (v280 == 0) {
+           *pm280 = __builtin_bswap32(1u);
+           s_f8 = 1;
+           int32_t fprev = 0;
+           const bool wok = sem->ReleaseSemaphore(1, &fprev);
+-          REXKRNL_INFO("[PROBE][flag8] wrote [280]=1 wake={} prev={}", wok, fprev);
++          if (REXCVAR_GET(log_kernel_probes)) {
++            REXKRNL_INFO("[PROBE][flag8] wrote [280]=1 wake={} prev={}", wok, fprev);
++          }
+         } else {
+           s_f8 = 2;
+-          REXKRNL_INFO("[PROBE][flag8] [280] already set; not writing");
++          if (REXCVAR_GET(log_kernel_probes)) {
++            REXKRNL_INFO("[PROBE][flag8] [280] already set; not writing");
++          }
+         }
+       }
+     }
+@@ -1147,8 +1187,10 @@
+   const uint32_t target = v8 - 2;
+   memory::store_and_swap<uint32_t>(mem->TranslateVirtual(obj + 12), target);
+   s_forced = 1;
+-  REXKRNL_INFO("[PROBE][frameskip] obj={:08X} [12] {} -> {} [8]={} (flag left set)", obj, v12,
+-               target, v8);
++  if (REXCVAR_GET(log_kernel_probes)) {
++    REXKRNL_INFO("[PROBE][frameskip] obj={:08X} [12] {} -> {} [8]={} (flag left set)", obj, v12,
++                 target, v8);
++  }
+ }
+ 
+ void KeInitializeEvent_entry(ppc_ptr_t<X_KEVENT> event_ptr, u32 event_type, u32 initial_state) {
+@@ -1392,10 +1434,12 @@
+   }
+   // TEMP PROBE (BL2 worker-exit triage, REVERT before release): lifecycle
+   // record so the parked worker's handle/object can be matched to its create.
+-  REXKRNL_INFO("[PROBE][semlife] create handle={:08X} obj={:08X} count={} limit={} native={} "
+-               "max={}",
+-               static_cast<uint32_t>(sem->handle()), sem->guest_object(), count, limit,
+-               sem->has_native(), sem->maximum_count());
++  if (REXCVAR_GET(log_kernel_probes)) {
++    REXKRNL_INFO("[PROBE][semlife] create handle={:08X} obj={:08X} count={} limit={} native={} "
++                 "max={}",
++                 static_cast<uint32_t>(sem->handle()), sem->guest_object(), count, limit,
++                 sem->has_native(), sem->maximum_count());
++  }
+ 
+   // obj_attributes may have a name inside of it, if != NULL.
+   if (obj_attributes_ptr) {
+@@ -1441,7 +1485,7 @@
+   // path releases worker semaphores (tail 82F79534? slot-loop 82F79330?
+   // queue-posts 82FA7020/82FA73E8?) with COUNTERS (repetition visible, unlike
+   // the deduped binkset lines). Scoped: Bink tids + type-8 semaphores.
+-  {
++  if (REXCVAR_GET(log_kernel_probes)) {
+     const uint32_t tid = BinkProbeCurTid();
+     uint32_t slot = 0;
+     if (BinkProbeTid(tid, &slot) || tid == 22) {
+@@ -1755,9 +1799,11 @@
+         g_bink_pump_obj = object->guest_object();
+         g_bink_pump_last_ms = 0;
+         g_bink_pumped.store(0, std::memory_order_relaxed);
+-        REXKRNL_INFO("[PROBE][binkpump] captured sem obj={:08X} handle={:08X} max={}",
+-                     object->guest_object(), static_cast<uint32_t>(object->handle()),
+-                     sem->maximum_count());
++        if (REXCVAR_GET(log_kernel_probes)) {
++          REXKRNL_INFO("[PROBE][binkpump] captured sem obj={:08X} handle={:08X} max={}",
++                       object->guest_object(), static_cast<uint32_t>(object->handle()),
++                       sem->maximum_count());
++        }
+       }
+     }
+     // TEMP TRIAL 4 (BL2 movie-end unstick, REVERT after): one-shot failure
+@@ -1780,9 +1826,11 @@
+         static uint32_t s_binkkick19 = 0;
+         if (s_binkkick19 < 1) {
+           ++s_binkkick19;
+-          REXKRNL_INFO("[PROBE][binkkick19] n={} faked wait-FAILURE tid={} handle={:08X}",
+-                       s_binkkick19, BinkProbeCurTid(),
+-                       static_cast<uint32_t>(object->handle()));
++          if (REXCVAR_GET(log_kernel_probes)) {
++            REXKRNL_INFO("[PROBE][binkkick19] n={} faked wait-FAILURE tid={} handle={:08X}",
++                         s_binkkick19, BinkProbeCurTid(),
++                         static_cast<uint32_t>(object->handle()));
++          }
+           result = static_cast<X_STATUS>(0xC0000001u);
+           ProbeBinkWaitRet("NtEx", 1, object.get(), object->guest_object(),
+                            static_cast<uint32_t>(object->handle()), result);
+@@ -1810,9 +1858,11 @@
+         static uint32_t s_binkkick2 = 0;
+         if (s_binkkick2 < 1) {
+           ++s_binkkick2;
+-          REXKRNL_INFO("[PROBE][binkkick2] n={} faked timed-sem wake tid={} handle={:08X}",
+-                       s_binkkick2, BinkProbeCurTid(),
+-                       static_cast<uint32_t>(object->handle()));
++          if (REXCVAR_GET(log_kernel_probes)) {
++            REXKRNL_INFO("[PROBE][binkkick2] n={} faked timed-sem wake tid={} handle={:08X}",
++                         s_binkkick2, BinkProbeCurTid(),
++                         static_cast<uint32_t>(object->handle()));
++          }
+           result = X_STATUS_SUCCESS;
+           ProbeBinkWaitRet("NtEx", 1, object.get(), object->guest_object(),
+                            static_cast<uint32_t>(object->handle()), result);
+@@ -1873,7 +1923,7 @@
+   // but tid 22 never calls this entry (0 fires) — the multi-wait belongs to
+   // audio tids 13/17 via the shared helper. Left untouched.
+   // TEMP PROBE: parked-main discriminator (remove after triage).
+-  {
++  if (REXCVAR_GET(log_kernel_probes)) {
+     static uint32_t s_wm = 0;
+     uint32_t n = ++s_wm;
+     if (n <= 15 || (n % 200) == 0) {
+@@ -2152,20 +2202,26 @@
+   // TEMP (BL2 movie-stop context, REVERT before release): run the game's stop
+   // function on the creator/game thread via a user APC.
+   if (s_game_thread_handle == 0) {
+-    REXKRNL_INFO("[PROBE][stopapc] no game thread handle");
++    if (REXCVAR_GET(log_kernel_probes)) {
++      REXKRNL_INFO("[PROBE][stopapc] no game thread handle");
++    }
+     return;
+   }
+   auto* mem = REX_KERNEL_MEMORY();
+   void* host = mem ? mem->TranslateVirtual<void*>(0x824D85F8u) : nullptr;
+   if (!host) {
+-    REXKRNL_INFO("[PROBE][stopapc] routine unmapped");
++    if (REXCVAR_GET(log_kernel_probes)) {
++      REXKRNL_INFO("[PROBE][stopapc] routine unmapped");
++    }
+     return;
+   }
+   NtQueueApcThread_entry(s_game_thread_handle, mapped_void(host, 0x824D85F8u), mapped_void(),
+                          mapped_void(), mapped_void());
+   s_game_stop_apc_pending = true;
+-  REXKRNL_INFO("[PROBE][stopapc] queued handle={:08X} routine=824D85F8 pending=1",
+-               s_game_thread_handle);
++  if (REXCVAR_GET(log_kernel_probes)) {
++    REXKRNL_INFO("[PROBE][stopapc] queued handle={:08X} routine=824D85F8 pending=1",
++                 s_game_thread_handle);
++  }
+ }
+ 
+ void KeInitializeApc_entry(ppc_ptr_t<XAPC> apc, mapped_void thread_ptr, mapped_void kernel_routine,
+@@ -2232,7 +2288,7 @@
+   }
+ 
+   // TEMP PROBE: DPC queue/inline-dispatch (remove after triage).
+-  {
++  if (REXCVAR_GET(log_kernel_probes)) {
+     const uint32_t rt32 = dpc->routine;
+     REXKRNL_INFO("[PROBE][dpc-queue] routine={:08X} dpc={:08X} arg1={:08X} arg2={:08X}", rt32,
+                  dpc.guest_address(), (uint32_t)arg1, (uint32_t)arg2);
+--- a/src/system/function_dispatcher.cpp
++++ b/src/system/function_dispatcher.cpp
+@@ -74,6 +74,7 @@
+   uint64_t last = 0;
+   for (;;) {
+     std::this_thread::sleep_for(std::chrono::seconds(5));
++    const bool log_wd = REXCVAR_GET(log_watchdog_probes);
+     uint64_t n = g_wd_n.load(std::memory_order_relaxed);
+     bool frozen = (n == last);
+     last = n;
+@@ -87,10 +88,12 @@
+     // dispatched one. Log lines emitted after releasing the lock.
+     auto* ks = rex::system::KernelState::shared();
+     if (!ks) {
+-      REXCPU_ERROR("WATCHDOG n={} {}addr=0x{:08X} lr=0x{:08X}", n,
+-                   frozen ? "FROZEN " : "",
+-                   g_wd_addr.load(std::memory_order_relaxed),
+-                   g_wd_lr.load(std::memory_order_relaxed));
++      if (log_wd) {
++        REXCPU_ERROR("WATCHDOG n={} {}addr=0x{:08X} lr=0x{:08X}", n,
++                     frozen ? "FROZEN " : "",
++                     g_wd_addr.load(std::memory_order_relaxed),
++                     g_wd_lr.load(std::memory_order_relaxed));
++      }
+       continue;
+     }
+     auto threads = ks->GetThreadsSnapshot();
+@@ -101,7 +104,9 @@
+       static std::atomic<uint32_t> s_boot_sent{0};
+       memory::store_and_swap<uint32_t>(mem_s->TranslateVirtual(0x8397CB78u), 0x8BADF00Du);
+       if (s_boot_sent.fetch_add(1, std::memory_order_relaxed) == 0) {
+-        REXCPU_ERROR("WATCHDOGSENTINELBOOT slot=8397CB78 value=8BADF00D");
++        if (log_wd) {
++          REXCPU_ERROR("WATCHDOGSENTINELBOOT slot=8397CB78 value=8BADF00D");
++        }
+       }
+     }
+     for (auto& t : threads) {
+@@ -111,14 +116,18 @@
+       auto* ts = t->thread_state();
+       auto* ctx = ts ? ts->context() : nullptr;
+       if (!ctx) {
+-        REXCPU_ERROR("WATCHDOG{} tid={} (no context yet) running={}", frozen ? " FROZEN " : "",
+-                     t->thread_id(), t->is_running());
++        if (log_wd) {
++          REXCPU_ERROR("WATCHDOG{} tid={} (no context yet) running={}", frozen ? " FROZEN " : "",
++                       t->thread_id(), t->is_running());
++        }
+         continue;
+       }
+       uint32_t pc = ctx->cia;
+       uint32_t lr = static_cast<uint32_t>(ctx->lr);
+-      REXCPU_ERROR("WATCHDOG{} tid={} pc=0x{:08X} lr=0x{:08X} running={}", frozen ? " FROZEN " : "",
+-                   t->thread_id(), pc, lr, t->is_running());
++      if (log_wd) {
++        REXCPU_ERROR("WATCHDOG{} tid={} pc=0x{:08X} lr=0x{:08X} running={}", frozen ? " FROZEN " : "",
++                     t->thread_id(), pc, lr, t->is_running());
++      }
+       // TEMP PROBE (BL2 waiter-object triage, remove after): which object
+       // this tid last blocked on. Values-only snapshot; no LookupObject here.
+       {
+@@ -152,7 +161,7 @@
+               const uint32_t head = gobj_a + 0x7Cu;
+               if (flag != 0 || flink != head || disable != 0) {
+                 const uint32_t n = s_apcn.fetch_add(1, std::memory_order_relaxed) + 1;
+-                if (n <= 40) {
++                if (n <= 40 && log_wd) {
+                   REXCPU_ERROR("WATCHDOGAPC n={} tid={} gobj={:08X} pending={} flink={:08X} "
+                                "head={:08X} disable={}",
+                                n, t->thread_id(), gobj_a, flag, flink, head, disable);
+@@ -161,11 +170,13 @@
+             }
+           }
+         }
+-        REXCPU_ERROR("WATCHDOGPARK tid={} api={} handle={:08X} obj={:08X} type={} alert={} "
+-                     "has_to={} to_raw={} status={:#010x} seq_ms={} gobj={:08X} start={:08X}",
+-                     park.tid, park.api, park.handle, park.guest_obj, park.type, park.alertable,
+-                     park.has_timeout, static_cast<int64_t>(park.timeout_raw), park.status,
+-                     park.seq_ms, gobj, start);
++        if (log_wd) {
++          REXCPU_ERROR("WATCHDOGPARK tid={} api={} handle={:08X} obj={:08X} type={} alert={} "
++                       "has_to={} to_raw={} status={:#010x} seq_ms={} gobj={:08X} start={:08X}",
++                       park.tid, park.api, park.handle, park.guest_obj, park.type, park.alertable,
++                       park.has_timeout, static_cast<int64_t>(park.timeout_raw), park.status,
++                       park.seq_ms, gobj, start);
++        }
+         // TEMP PROBE (BL2 worker exit, REVERT before release): the Bink worker
+         // thread object's dispatch-header signal_state tells whether the worker
+         // actually terminated (XThread::Exit/Terminate sets it to 1).
+@@ -173,7 +184,9 @@
+           auto* mem_t = ks->memory();
+           if (mem_t) {
+             uint32_t sig = memory::load_and_swap<uint32_t>(mem_t->TranslateVirtual(gobj + 4));
+-            REXCPU_ERROR("WATCHDOGTHREAD tid={} gobj={:08X} signal={}", t->thread_id(), gobj, sig);
++            if (log_wd) {
++              REXCPU_ERROR("WATCHDOGTHREAD tid={} gobj={:08X} signal={}", t->thread_id(), gobj, sig);
++            }
+           }
+         }
+       }
+@@ -189,9 +202,11 @@
+           uint32_t to_lo = memory::load_and_swap<uint32_t>(mem->TranslateVirtual(sp + 80));
+           uint32_t to_hi = memory::load_and_swap<uint32_t>(mem->TranslateVirtual(sp + 84));
+           uint32_t saved_r31 = memory::load_and_swap<uint32_t>(mem->TranslateVirtual(sp + 96));
+-          REXCPU_ERROR("WATCHDOGSLEEP tid={} sp={:08X} caller_lr={:08X} to={:08X}{:08X} "
+-                       "saved_r31={} running={}",
+-                       t->thread_id(), sp, caller_lr, to_hi, to_lo, saved_r31, t->is_running());
++          if (log_wd) {
++            REXCPU_ERROR("WATCHDOGSLEEP tid={} sp={:08X} caller_lr={:08X} to={:08X}{:08X} "
++                         "saved_r31={} running={}",
++                         t->thread_id(), sp, caller_lr, to_hi, to_lo, saved_r31, t->is_running());
++          }
+           if (t->thread_id() == 6 && caller_lr == 0x82585230u) {
+             uint32_t w[10];
+             for (int i = 0; i < 10; i++) {
+@@ -202,10 +217,12 @@
+                 mem->TranslateVirtual(0x83A0971Cu));
+             uint32_t flag = memory::load_and_swap<uint32_t>(
+                 mem->TranslateVirtual(0x83A096F0u));
+-            REXCPU_ERROR("WATCHDOGMOVIEWAIT sp144={:08X} {:08X} {:08X} {:08X} {:08X} "
+-                         "{:08X} {:08X} {:08X} {:08X} {:08X} movie={:08X} flag={}",
+-                         w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], movie,
+-                         flag);
++            if (log_wd) {
++              REXCPU_ERROR("WATCHDOGMOVIEWAIT sp144={:08X} {:08X} {:08X} {:08X} {:08X} "
++                           "{:08X} {:08X} {:08X} {:08X} {:08X} movie={:08X} flag={}",
++                           w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], movie,
++                           flag);
++            }
+           }
+           // TEMP DISCRIMINATOR (BL2 movie EOS vs read-ahead starvation):
+           // dump the movie object's frame/availability words when the clock
+@@ -220,11 +237,13 @@
+               uint32_t f80 = memory::load_and_swap<uint32_t>(mem->TranslateVirtual(0x83A09700u));
+               uint32_t f84 = memory::load_and_swap<uint32_t>(mem->TranslateVirtual(0x83A096FCu));
+               uint32_t f52 = memory::load_and_swap<uint32_t>(mem->TranslateVirtual(0x83A0971Cu));
+-              REXCPU_ERROR("WATCHDOGMOVIE obj={:08X} [8]={} [12]={} [16]={} [264]={} "
+-                           "[272]={} [292]={} [280]={} [284]={} [1240]={} "
+-                           "f26896={} f26880={} f26884={} f26852={}",
+-                           obj, rd(8), rd(12), rd(16), rd(264), rd(272), rd(292), rd(280),
+-                           rd(284), rd(1240), f96, f80, f84, f52);
++              if (log_wd) {
++                REXCPU_ERROR("WATCHDOGMOVIE obj={:08X} [8]={} [12]={} [16]={} [264]={} "
++                             "[272]={} [292]={} [280]={} [284]={} [1240]={} "
++                             "f26896={} f26880={} f26884={} f26852={}",
++                             obj, rd(8), rd(12), rd(16), rd(264), rd(272), rd(292), rd(280),
++                             rd(284), rd(1240), f96, f80, f84, f52);
++              }
+               // TEMP REVIVAL (BL2 movie EOS, REVERT before release): the stop
+               // function is never called, so clear the movie-active flag that
+               // sub_824D8158 waits on. Fire only once the movie has reached
+@@ -238,7 +257,9 @@
+                 memory::store_and_swap<uint32_t>(mem->TranslateVirtual(0x83A096F0u), 0);
+                 // Diagnostic: trap any post-EOS call through the producer slot.
+                 memory::store_and_swap<uint32_t>(mem->TranslateVirtual(0x8397CB78u), 0x8BADF00Du);
+-                REXCPU_ERROR("WATCHDOGSENTINEL slot=8397CB78 value=8BADF00D");
++                if (log_wd) {
++                  REXCPU_ERROR("WATCHDOGSENTINEL slot=8397CB78 value=8BADF00D");
++                }
+                 // TEMP PROBE (BL2 async consumer, REVERT before release):
+                 // dump the consumer object's teardown flags/queues post-EOS.
+                 {
+@@ -246,14 +267,16 @@
+                   auto rdc = [&](uint32_t off) {
+                     return memory::load_and_swap<uint32_t>(mem->TranslateVirtual(kConsumer + off));
+                   };
+-                  REXCPU_ERROR("WATCHDOGCONSUMER [188]={} [196]={} [208]={} [212]={} [52]={:08X} "
+-                               "[128]={} [132]={} [304]={} [116]={:08X} [136]={}",
+-                               rdc(188), rdc(196), rdc(208), rdc(212), rdc(52), rdc(128),
+-                               rdc(132), rdc(304), rdc(116), rdc(136));
++                  if (log_wd) {
++                    REXCPU_ERROR("WATCHDOGCONSUMER [188]={} [196]={} [208]={} [212]={} [52]={:08X} "
++                                 "[128]={} [132]={} [304]={} [116]={:08X} [136]={}",
++                                 rdc(188), rdc(196), rdc(208), rdc(212), rdc(52), rdc(128),
++                                 rdc(132), rdc(304), rdc(116), rdc(136));
++                  }
+                 }
+                 // The movie-thread hook restores the flag and queues the
+                 // game-thread stop APC after the clock loop returns.
+-                if (n <= 4 || n % 100 == 0) {
++                if ((n <= 4 || n % 100 == 0) && log_wd) {
+                   REXCPU_ERROR("WATCHDOGNUDGE n={} clear f26896 (was {}) [8]={} [12]={}", n, f96,
+                                v8, v12);
+                 }
+@@ -285,8 +308,10 @@
+           auto* mutant = static_cast<rex::system::XMutant*>(obj.get());
+           const uint32_t n = s_mk.fetch_add(1, std::memory_order_relaxed) + 1;
+           const X_STATUS st = mutant->ReleaseMutant(0, false, false);
+-          REXCPU_ERROR("WATCHDOGMUTANTKICK n={} tid={} handle={:08X} status={:#x}", n,
+-                       t->thread_id(), mp.handle, st);
++          if (log_wd) {
++            REXCPU_ERROR("WATCHDOGMUTANTKICK n={} tid={} handle={:08X} status={:#x}", n,
++                         t->thread_id(), mp.handle, st);
++          }
+         }
+       }
+     }
+@@ -315,13 +340,15 @@
+         auto* ev = static_cast<rex::system::XEvent*>(obj.get());
+         const int32_t st = ev->Set(0, false);
+         auto cps = t->creation_params();
+-        REXCPU_ERROR("WATCHDOGEVKICK n={} tid={} start={:08X} handle={:08X} status={}", n,
+-                     t->thread_id(), cps ? cps->start_address : 0, ep.handle, st);
++        if (log_wd) {
++          REXCPU_ERROR("WATCHDOGEVKICK n={} tid={} start={:08X} handle={:08X} status={}", n,
++                       t->thread_id(), cps ? cps->start_address : 0, ep.handle, st);
++        }
+       }
+     }
+     // TEMP bring-up: dump the F1 dispatch table (0x839AD398) the streaming
+     // ticker spins through (tid 6 parks in 0x82443F40's bctr). Remove after.
+-    {
++    if (log_wd) {
+       auto* mem = ks->memory();
+       uint32_t tab[32];
+       for (int i = 0; i < 32; i++) {
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -3611,7 +3611,7 @@
+     }
+   }
+   perfil = PintadoTramo(kTrozoAnticipar, perfil);
+-  {
++  if (REXCVAR_GET(log_present_probes)) {
+     static uint64_t ultimo = 0;
+     const uint64_t total = paint_context_.anticipadas_aciertos + paint_context_.anticipadas_fallos;
+     if (total >= ultimo + 600) {

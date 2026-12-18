@@ -211,6 +211,9 @@ class HarnessIntegrationTests(unittest.TestCase):
         self.assertTrue(result["app_stopped"])
         self.assertTrue(result["log_collection_ok"])
         self.assertEqual((self.device / "borderlands.toml").read_text(), ORIGINAL_TOML)
+        effective = (out / "config.effective.toml").read_text()
+        self.assertIn("bl_intro_skip = true\n", effective)
+        self.assertIn("bl_intro_frameskip = true\n", effective)
 
     def test_missing_stage_two_result_cannot_reuse_stage_one_pass(self):
         completed, out = self.run_harness(
