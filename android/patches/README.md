@@ -906,6 +906,19 @@ off, the menu showed no stripes on 7/7 cold boots.
 `gpu_menu_depth_init` was added for intermittent menu stripes, which did not
 appear in those boots on this device. Recheck on Adreno 660, where they were seen.
 
+## 74 red/blue order in the resolve shortcut (apply after 73)
+
+`74-vulkan-atalho-swap-endian.patch` limits the `gpu_atalho_invert_swap` flip
+(patch 27) to `k_8_8_8_8` resolves with no endian swap, which is how the
+frontbuffer is resolved. Ordinary render-to-texture resolves use 8-in-32, where
+`copy_dest_swap` already gives the right order, so the flip exchanged red and
+blue in BL2's item cards and weapon pictures: fire pistols looked blue and the
+red "level too high" card looked blue.
+
+The rule is in `atalho_swap.h`, covered by `TestAtalhoSwapRedBlue`. Checked on an
+Odin 2 Portal (Adreno 740) with the same save before and after: weapon pictures
+are the right colour, and the main menu and gameplay are unchanged.
+
 ## Known cosmetic differences
 
 A reconstruction from a fresh fetch plus all 41 patches differs from the

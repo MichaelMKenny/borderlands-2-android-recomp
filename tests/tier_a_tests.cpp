@@ -44,6 +44,7 @@
 #include "rex/graphics/vulkan/atalho_direct_eligibility.h"
 #include "rex/graphics/vulkan/atalho_depth_scale.h"
 #include "rex/graphics/vulkan/atalho_partial_stamp.h"
+#include "rex/graphics/vulkan/atalho_swap.h"
 #include "rex/graphics/vulkan/atalho_fixed16_eligibility.h"
 #include "rex/graphics/vulkan/cache_recovery.h"
 #include "rex/graphics/vulkan/descriptor_upload_cache.h"
@@ -3752,6 +3753,24 @@ void TestAtalhoDepthScale() {
 }
 
 // ---------------------------------------------------------------------------
+// Resolve shortcut red/blue order (atalho_swap.h)
+// ---------------------------------------------------------------------------
+
+void TestAtalhoSwapRedBlue() {
+  using namespace rex::graphics::vulkan;
+  // Frontbuffer: k_8_8_8_8, swap=1, endian none. Keeps the tuned inversion.
+  CHECK(!GetAtalhoSwapRedBlue(true, true, 0, true));
+  CHECK(GetAtalhoSwapRedBlue(false, true, 0, true));
+  // Ordinary k_8_8_8_8 render-to-texture (8-in-32): copy_dest_swap as is.
+  CHECK(!GetAtalhoSwapRedBlue(false, true, 2, true));
+  CHECK(GetAtalhoSwapRedBlue(true, true, 2, true));
+  // Other formats and the CVAR being off never invert.
+  CHECK(GetAtalhoSwapRedBlue(true, false, 0, true));
+  CHECK(!GetAtalhoSwapRedBlue(false, false, 0, true));
+  CHECK(GetAtalhoSwapRedBlue(true, true, 0, false));
+}
+
+// ---------------------------------------------------------------------------
 // present_scale sizing helper (rex/ui/present_scale.h)
 // ---------------------------------------------------------------------------
 
@@ -4505,6 +4524,7 @@ int main() {
   TestCacheRecoveryCompaction();
   TestDesenhoBreakdownClassification();
   TestAtalhoPartialStampDecision();
+  TestAtalhoSwapRedBlue();
   TestAtalhoDepthScale();
   TestPresentScaleExtent();
   TestUe3SystemSettingsOverrides();
